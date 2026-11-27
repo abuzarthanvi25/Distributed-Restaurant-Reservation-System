@@ -38,9 +38,12 @@ CREATE TABLE IF NOT EXISTS reservation (
     guests INT NOT NULL,
     status ENUM('CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'CONFIRMED',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- 1 while CONFIRMED, NULL otherwise: lets MySQL enforce one active booking per member and slot
+    active_flag TINYINT GENERATED ALWAYS AS (IF(status = 'CONFIRMED', 1, NULL)) STORED,
     FOREIGN KEY (customer_id) REFERENCES app_user(id),
     FOREIGN KEY (table_id) REFERENCES dining_table(id),
     FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
+    UNIQUE KEY uq_member_slot_active (customer_id, slot_id, active_flag),
     CHECK (guests > 0)
 );
 
