@@ -62,6 +62,8 @@ public final class Database {
             throw new IllegalStateException("GATHERSEAT_DB_PASSWORD is not set");
         }
         HikariConfig cfg = new HikariConfig();
+        // Explicit class: DriverManager does not see drivers inside a Tomcat webapp classloader.
+        cfg.setDriverClassName("com.mysql.cj.jdbc.Driver");
         cfg.setJdbcUrl(env("GATHERSEAT_DB_URL", "jdbc:mysql://127.0.0.1:3307/gatherseat"));
         cfg.setUsername(env("GATHERSEAT_DB_USER", "gatherseat"));
         cfg.setPassword(password);
