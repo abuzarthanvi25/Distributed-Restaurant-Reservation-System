@@ -1,0 +1,4 @@
+## Erlang VM flags for the release. The node name is what GET /health reports.
+-sname gatherseat_worker
+## The node is not reachable from outside the container (epmd is not published), so a fixed cookie is fine here.
+-setcookie gatherseat
