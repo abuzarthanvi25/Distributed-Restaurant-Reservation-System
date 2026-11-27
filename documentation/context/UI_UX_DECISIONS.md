@@ -1,6 +1,16 @@
 # GatherSeat web: UI/UX decisions
 
-The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css/gs.css`), no frontend framework. This file grows with each milestone.
+The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css/gs.css`), no frontend framework. Written alongside the code, milestone by milestone (M2 to M5 below).
+
+## Pages at a glance
+| Page | Who | What it is |
+|---|---|---|
+| `index.jsp` | everyone | Sign in |
+| `register.jsp` | everyone | Create an account (Customer or Manager) |
+| `restaurants.jsp` | customers | Restaurant list. Currently an empty shell with no list yet |
+| `my-bookings.jsp` | customers | Own bookings, with cancel |
+| `staff/home.jsp` | managers | Placeholder dashboard. The path is `/staff/`, not `/manager/`, because Tomcat's own Manager application uses `/manager` and would answer instead of this app |
+| `WEB-INF/errors/403.jsp` | anyone refused | "Access denied" card |
 
 ## Principles
 - **Plain and fast.** Plain HTML forms and full page loads. JavaScript is used only where the page needs live data.
