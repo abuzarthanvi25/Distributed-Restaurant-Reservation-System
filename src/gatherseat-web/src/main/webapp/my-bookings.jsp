@@ -19,6 +19,7 @@
         <p class="muted">Your reservations. Only you can see them.</p>
     </div>
 
+    <p id="bookings-notice" class="notice" role="status" aria-live="polite" hidden></p>
     <p id="bookings-status" class="muted" aria-live="polite"></p>
 
     <div class="card table-wrap">
@@ -31,6 +32,7 @@
                 <th scope="col">Time</th>
                 <th scope="col">Guests</th>
                 <th scope="col">Status</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
             </thead>
             <tbody id="bookings-body"></tbody>

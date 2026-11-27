@@ -278,6 +278,50 @@ select:focus,
     background: #eceef2;
 }
 
+.btn-small {
+    margin-top: 0;
+    padding: 6px 12px;
+    font-size: 14px;
+}
+
+.btn-danger {
+    background: #b42323;
+}
+
+.btn-danger:hover {
+    background: #8f1b1b;
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.notice {
+    margin: 0 0 16px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.notice-success {
+    color: #1d6b3c;
+    background: #e3f4ea;
+    border-color: #b9e0c8;
+}
+
+.notice-warning {
+    color: #7a5200;
+    background: #fff4d6;
+    border-color: #f0d89a;
+}
+
+.notice-error {
+    color: #9b1c1c;
+    background: #fdecec;
+    border-color: #f3c0c0;
+}
+
 .visually-hidden {
     position: absolute;
     width: 1px;

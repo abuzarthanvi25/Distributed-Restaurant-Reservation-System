@@ -39,7 +39,7 @@ Legend: **Risk** is the impact if it stays undone. **Effort** is a rough estimat
 
 | # | Item | Why skipped | Risk | Effort |
 |---|---|---|---|---|
-| A1 | **Real Erlang worker for cancel.** We test cancel against a stub consumer. The cancel reply format and cancel request-id de-duplication are not yet agreed with the Erlang owner. | The worker is not ready. | Medium (integration surprises) | Depends on the worker |
+| A1 | **Real Erlang worker for cancel.** The web app is tested against `tests/stub_cancel_consumer.py`. The cancel reply format is not yet agreed with the Erlang owner. We assumed `{request_id, code, reservation_id, message}` with codes CANCELLED, ALREADY_CANCELLED, REJECTED and UNSUPPORTED (the contract only shows the booking reply). `cancel_booking` has no request-id de-duplication, but it is idempotent (a repeat returns ALREADY_CANCELLED). | The worker is not ready. | Medium (integration surprises) | Depends on the worker |
 | A2 | **Booking creation from the web UI.** Only viewing and cancelling are in this task. | Not requested. | None | Medium |
 | A3 | **Deployment.** No Dockerfile for the web app, and the IntelliJ run configuration assumes context path `/`. Tomcat needs `GATHERSEAT_DB_PASSWORD` set by hand. | Infrastructure belongs to the persistence/deployment owner. | Low | Medium |
 | A4 | **`restaurants.js` hard-codes `ws://localhost:8080/ws/events`** and duplicates `gs-events.js`. | Does not affect auth. | Low | Small |
@@ -63,3 +63,15 @@ Legend: **Risk** is the impact if it stays undone. **Effort** is a rough estimat
 | B4 | **Time zones.** Slots are stored without a time zone and shown as stored. | The schema has no time zone. | Low for one city | Medium |
 | B5 | **Booking detail view and table number.** Not shown, although the query could include them. | Minimal UI. | None | Small |
 | B6 | **Automated browser test of the page.** The API and page delivery were tested with curl, and the JavaScript was syntax-checked. Rendering was not checked in a browser. | No browser tooling here. | Low | Medium |
+
+## Cancel (M5)
+
+| # | Item | Why skipped | Risk | Effort |
+|---|---|---|---|---|
+| C1 | **Cancellation rules.** Any confirmed booking can be cancelled, including past ones or ones starting soon. No cut-off time and no fee. | The procedure has no such rule and none was requested. | Low | Small |
+| C2 | **Unroutable command path is untested.** The command is published as mandatory, so a missing queue should give 503 quickly. Only "broker unreachable" (503) and "no consumer" (unknown outcome) were tested. | Needs a booking at a restaurant without a queue, and the seed data has none. | Low | Small |
+| C3 | **Waiting-list promotion after a cancel.** A freed table is not offered to anyone. | Waiting lists are a separate feature. | None | Large |
+| C4 | **Notification of the cancellation** (email or WebSocket event). The page refreshes only for the user who cancelled. | Needs the events and outbox feature. | None | Medium |
+| C5 | **Stub consumer limits.** It handles `cancel` only, opens one MySQL connection per command, and uses the deprecated pika `BlockingConnection`. It is a development stand-in. | Replaced by the real worker later. | None | n/a |
+| C6 | **Optional Erlang consumer, untracked.** `src/erlang-cancel-consumer/` is kept out of git until you decide. The DB-outage retry was only unit-tested, and the restaurant 2 queue was only checked with a rejected cancel. | Awaiting your decision. | None | Small once decided |
+
