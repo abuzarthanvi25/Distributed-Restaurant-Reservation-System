@@ -8,7 +8,9 @@
 %%   src/restarts/  gw_restart_log       records crashes of the consumers (count and dead pids)
 %%   src/consumer/  gw_consumer_sup      one supervised consumer per restaurant queue
 %%                  gw_consumer          the consumer (RabbitMQ in, MySQL, reply out)
+%%   src/dispatch/  gw_dispatch          decodes a message and routes it by `operation`
 %%   src/cancel/    gw_cancel            pure handling of the `cancel` command
+%%   src/booking/   gw_booking           pure handling of the `book` command
 %%   src/db/        gw_db                MySQL access (stored procedures)
 %%   src/health/    gw_health            status report (workers, nodes, connections, restarts)
 %%                  gw_health_http       tiny HTTP server that serves the report on GET /health

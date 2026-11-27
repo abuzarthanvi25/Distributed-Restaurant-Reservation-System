@@ -1,4 +1,3 @@
-
 {
   "version": 1,
   "command_exchange": "gatherseat.commands.v1",
@@ -29,5 +28,66 @@
     "code": "CONFIRMED",
     "reservation_id": 1,
     "table_id": 1
-  }
+  },
+  "replies": {
+    "book": {
+      "CONFIRMED": {
+        "request_id": "unique-request-id",
+        "code": "CONFIRMED",
+        "reservation_id": 1,
+        "table_id": 1
+      },
+      "NO_TABLE": {
+        "request_id": "unique-request-id",
+        "code": "NO_TABLE"
+      },
+      "MEMBER_SLOT_CONFLICT": {
+        "request_id": "unique-request-id",
+        "code": "MEMBER_SLOT_CONFLICT"
+      },
+      "SLOT_UNAVAILABLE": {
+        "request_id": "unique-request-id",
+        "code": "SLOT_UNAVAILABLE"
+      },
+      "CONFLICT": {
+        "request_id": "unique-request-id",
+        "code": "CONFLICT"
+      },
+      "REJECTED": {
+        "request_id": "unique-request-id",
+        "code": "REJECTED",
+        "message": "Request ID reused with different parameters"
+      }
+    },
+    "cancel": {
+      "CANCELLED": {
+        "request_id": "unique-cancel-request-id",
+        "code": "CANCELLED",
+        "reservation_id": 1
+      },
+      "ALREADY_CANCELLED": {
+        "request_id": "unique-cancel-request-id",
+        "code": "ALREADY_CANCELLED",
+        "reservation_id": 1
+      },
+      "REJECTED": {
+        "request_id": "unique-cancel-request-id",
+        "code": "REJECTED",
+        "reservation_id": 1,
+        "message": "Reservation not found or access denied"
+      }
+    },
+    "any": {
+      "UNSUPPORTED": {
+        "request_id": "unique-request-id",
+        "code": "UNSUPPORTED",
+        "message": "Unsupported operation: teleport"
+      }
+    }
+  },
+  "notes": [
+    "A command is delivered to the queue of its restaurant; a command whose restaurant_id differs from the queue's restaurant is REJECTED.",
+    "Repeating a book command with the same request_id returns the stored result and never books twice.",
+    "A timeout on the caller's side means the outcome is unknown: retry with the same request_id."
+  ]
 }

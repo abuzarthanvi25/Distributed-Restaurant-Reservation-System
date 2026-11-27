@@ -19,7 +19,9 @@ src/erlang/
 │   ├── restarts/ gw_restart_log      records consumer crashes (count and dead pids)
 │   ├── consumer/ gw_consumer_sup     one supervised consumer per restaurant queue
 │   │             gw_consumer         the consumer: RabbitMQ in, MySQL, reply out, reconnect
+│   ├── dispatch/ gw_dispatch         decodes a message once and routes it by `operation`
 │   ├── cancel/   gw_cancel           pure handling of the `cancel` command
+│   ├── booking/  gw_booking          pure handling of the `book` command
 │   ├── db/       gw_db               MySQL access (stored procedures)
 │   └── health/   gw_health           status report (workers, nodes, connections, restarts)
 │                 gw_health_http      tiny HTTP server for GET /health
@@ -43,8 +45,15 @@ gatherseat_worker (rest_for_one)
 
 ## Behaviour
 - `prefetch 1`, manual acknowledgement **after** the database call and the reply.
-- Replies: `CANCELLED`, `ALREADY_CANCELLED` (the procedure is idempotent), `REJECTED` (business error,
-  bad or missing fields, malformed JSON) and `UNSUPPORTED` (any operation other than `cancel`).
+- Commands: `cancel` and `book`, routed by `gw_dispatch`. Each queue belongs to one restaurant, so a command whose
+  `restaurant_id` is another restaurant's is `REJECTED` before anything runs.
+- Replies to `cancel`: `CANCELLED`, `ALREADY_CANCELLED` (the procedure is idempotent).
+- Replies to `book` (the answer of the `book_table` procedure): `CONFIRMED` (with `reservation_id` and `table_id`),
+  `NO_TABLE`, `MEMBER_SLOT_CONFLICT` (the customer already has a booking in that slot), `SLOT_UNAVAILABLE` (the
+  restaurant does not offer the slot, or it already started) and `CONFLICT` (a duplicate-key race that lost). A
+  repeated request id returns the stored result, so a booking is never made twice.
+- Replies to both: `REJECTED` (bad or missing fields, malformed JSON, reused request id, wrong restaurant queue) and
+  `UNSUPPORTED` (any other operation).
 - Any other database error: no reply, no ack, the message goes back to the queue after 1.5 s and is retried. The
   web app meanwhile sees a timeout, which it reports as an unknown outcome.
 - The worker declares its own durable topic exchange, queues and bindings when it connects.
@@ -131,11 +140,14 @@ without it, use the Docker commands.
 8. **Folder table.** Add the new folder and modules to the structure listing at the top of this file.
 
 ### Adding a new command (for example `book`)
-`gw_consumer` currently calls `gw_cancel:handle/2` for every message, and any other `operation` gets `UNSUPPORTED`.
-A second command needs:
-1. a handler module in its own folder (for example `src/booking/gw_booking.erl`), written like `gw_cancel` (pure, testable);
+`gw_dispatch` decodes each message and routes it by `operation` (`cancel` and `book` today; anything else gets
+`UNSUPPORTED`). A new command needs:
+1. a handler module in its own folder, written like `gw_cancel` and `gw_booking` (pure: it receives the decoded command and
+   the database call as a function, and returns `{reply, Map}` or `{retry, Reason}`);
 2. a database function in `gw_db` that calls the matching stored procedure;
-3. a small dispatcher in the consumer that picks the handler from the message's `operation`. This dispatcher does not exist yet.
+3. a clause in `gw_dispatch:route/3` for the new `operation`, and the database function added to the `Handlers` map that
+   `gw_consumer` passes in;
+4. eunit tests for the handler and for the new route.
 
 Keep the delivery rules: reply first, acknowledge after, and on a database error send no reply and no ack so the
 message is retried. The stored procedure must be idempotent, because a message can be delivered more than once.
