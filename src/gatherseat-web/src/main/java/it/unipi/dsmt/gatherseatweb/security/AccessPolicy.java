@@ -11,7 +11,8 @@ import java.util.Set;
  * Rules, in order:
  *  1. Public paths (login, register, static assets, health) are open to everyone.
  *  2. Everything else needs a signed-in user.
- *  3. /manager/** and /api/manager/** are for MANAGER only.
+ *  3. /staff/** and /api/staff/** are for MANAGER only. (Not /manager: Tomcat's own Manager
+ *     application owns that URL space when it is deployed, e.g. in IntelliJ's Tomcat.)
  *  4. Customer pages and APIs (restaurants, my bookings, booking actions) are for CUSTOMER only.
  *  5. Any other path needs a signed-in user of any role (deny anonymous by default).
  */
@@ -25,7 +26,7 @@ public final class AccessPolicy {
 
     private static final Set<String> PUBLIC_PREFIX = Set.of("/assets");
 
-    private static final Set<String> MANAGER_PREFIX = Set.of("/manager", "/api/manager");
+    private static final Set<String> MANAGER_PREFIX = Set.of("/staff", "/api/staff");
 
     private static final Set<String> CUSTOMER_PREFIX = Set.of(
             "/restaurants.jsp", "/my-bookings.jsp", "/api/restaurants", "/api/my-bookings", "/api/bookings");
@@ -34,7 +35,7 @@ public final class AccessPolicy {
     }
 
     public static Decision decide(String rawPath, User user) {
-        // Lower-case so "/MANAGER/home.jsp" cannot slip past the prefix checks on case-insensitive file systems.
+        // Lower-case so "/STAFF/home.jsp" cannot slip past the prefix checks on case-insensitive file systems.
         String path = rawPath == null ? "" : rawPath.toLowerCase(Locale.ROOT);
 
         if (PUBLIC_EXACT.contains(path) || matchesPrefix(path, PUBLIC_PREFIX)) {
