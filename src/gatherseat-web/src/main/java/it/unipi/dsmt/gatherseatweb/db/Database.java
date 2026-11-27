@@ -68,6 +68,7 @@ public final class Database {
         cfg.setUsername(env("GATHERSEAT_DB_USER", "gatherseat"));
         cfg.setPassword(password);
         cfg.setMaximumPoolSize(10);
+        cfg.setConnectionTimeout(3000); // fail fast, so /api/health answers quickly when MySQL is down
         cfg.setPoolName("gatherseat-pool");
         return new HikariDataSource(cfg);
     }
