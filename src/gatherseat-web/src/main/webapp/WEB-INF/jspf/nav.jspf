@@ -1,10 +1,21 @@
 <header class="topbar">
-    <a class="brand" href="restaurants.jsp">GatherSeat</a>
+    <a class="brand" href="${pageContext.request.contextPath}${sessionScope.user.homePath}">GatherSeat</a>
     <nav aria-label="Main">
-        <a href="restaurants.jsp">Restaurants</a>
-        <a href="my-bookings.jsp">My bookings</a>
+        <c:choose>
+            <c:when test="${sessionScope.user.role == 'MANAGER'}">
+                <a href="${pageContext.request.contextPath}/manager/home.jsp">Dashboard</a>
+            </c:when>
+            <c:otherwise>
+                <a href="${pageContext.request.contextPath}/restaurants.jsp">Restaurants</a>
+                <a href="${pageContext.request.contextPath}/my-bookings.jsp">My bookings</a>
+            </c:otherwise>
+        </c:choose>
     </nav>
     <div class="topbar-right">
+        <span class="user-chip">
+            <c:out value="${sessionScope.user.name}"/>
+            <span class="muted">(${sessionScope.user.role == 'MANAGER' ? 'Manager' : 'Customer'})</span>
+        </span>
         <span id="conn" class="conn" role="status">Socket Status: <span id="socket-status">Not connected</span></span>
         <button type="button" id="bell" class="bell" aria-expanded="false" aria-controls="notif-panel">
             Notifications <span id="bell-count" class="badge" hidden>0</span>

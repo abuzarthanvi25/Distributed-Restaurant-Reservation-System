@@ -63,6 +63,11 @@ public class User {
         this.passwordHash = passwordHash;
     }
 
+    /** Landing page after login, by role (also used from JSP as ${user.homePath}). */
+    public String getHomePath() {
+        return ROLE_MANAGER.equals(role) ? "/manager/home.jsp" : "/restaurants.jsp";
+    }
+
     /** Copy without the password hash, safe to put in the session. */
     public User toSessionUser() {
         return new User(id, name, email, role);

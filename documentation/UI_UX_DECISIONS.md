@@ -20,3 +20,14 @@ The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css
 | Registering signs the user in immediately. | Saves a step. |
 | Signed-in users who open the login or register page are sent to the app. | Avoids a confusing second login form. |
 | "Sign out" is a POST button, not a link. | A link could be triggered by another site. The button carries a CSRF token. |
+
+## Roles and navigation (M3)
+| Decision | Why |
+|---|---|
+| The top bar shows only links the user may open: customers see Restaurants and My bookings, managers see Dashboard. | No dead links. Nobody sees a page they would be refused. |
+| The signed-in name and role ("Anna (Customer)") sit in the top bar. | The user can always tell which account and role they are using. |
+| The logo link goes to the user's own home page (customers: Restaurants, managers: Dashboard). | One predictable way back home. |
+| After login or registration, each role lands on its own home page. | Managers do not start on a customer page. |
+| Managers get a simple dashboard with a "Coming soon" card. | A real destination, without inventing features that are not built yet. |
+| Opening a page the user may not use shows a small "Access denied" card with one link back home. | A clear reason and a way out, instead of a raw server error page. |
+| Pages that need sign-in send anonymous visitors to the login page. | The same behaviour for every protected page. |

@@ -40,7 +40,7 @@ public class LoginServlet extends HttpServlet {
                 return;
             }
             startSession(req, user.get());
-            resp.sendRedirect(req.getContextPath() + homeFor(user.get()));
+            resp.sendRedirect(req.getContextPath() + user.get().getHomePath());
         } catch (SQLException | IllegalStateException e) {
             System.out.println("[gatherseat.auth]: login failed: " + e.getMessage());
             resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
@@ -54,10 +54,6 @@ public class LoginServlet extends HttpServlet {
         req.changeSessionId();
         session.setAttribute("user", user);
         session.setAttribute(CsrfFilter.SESSION_ATTRIBUTE, CsrfFilter.newToken());
-    }
-
-    static String homeFor(User user) {
-        return "/restaurants.jsp";
     }
 
     private void fail(HttpServletRequest req, HttpServletResponse resp, String message, String email)

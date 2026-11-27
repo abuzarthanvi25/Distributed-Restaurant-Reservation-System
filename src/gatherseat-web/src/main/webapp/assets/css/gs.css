@@ -113,6 +113,11 @@ a:hover {
     margin: 0;
 }
 
+.user-chip {
+    font-size: 14px;
+    font-weight: 600;
+}
+
 .conn {
     color: var(--muted);
     font-size: 13px;
