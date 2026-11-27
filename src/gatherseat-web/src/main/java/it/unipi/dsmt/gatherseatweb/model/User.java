@@ -2,10 +2,16 @@ package it.unipi.dsmt.gatherseatweb.model;
 
 public class User {
 
+    public static final String ROLE_CUSTOMER = "CUSTOMER";
+    public static final String ROLE_MANAGER = "MANAGER";
+
     private Long id;
     private String name;
     private String email;
     private String role;
+
+    /** Never serialized to JSON and never stored in the session. */
+    private transient String passwordHash;
 
     public User() {
     }
@@ -33,6 +39,10 @@ public class User {
         return role;
     }
 
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
     public void setId(Long id) {
         this.id = id;
     }
@@ -47,5 +57,14 @@ public class User {
 
     public void setRole(String role) {
         this.role = role;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
+    /** Copy without the password hash, safe to put in the session. */
+    public User toSessionUser() {
+        return new User(id, name, email, role);
     }
 }

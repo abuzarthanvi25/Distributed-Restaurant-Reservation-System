@@ -1,0 +1,22 @@
+# GatherSeat web: UI/UX decisions
+
+The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css/gs.css`), no frontend framework. This file grows with each milestone.
+
+## Principles
+- **Plain and fast.** Plain HTML forms and full page loads. JavaScript is used only where the page needs live data.
+- **One stylesheet.** All styling lives in `gs.css`, using its CSS variables (`--primary`, `--border`, ...) so colours are changed in one place.
+- **Accessible by default.** Every input has a visible `<label>`, forms work with the keyboard only, focus is clearly outlined, and errors use `role="alert"`.
+- **Responsive.** Layouts use `min()` widths and a single breakpoint, so they work on a phone.
+
+## Authentication pages (M2)
+| Decision | Why |
+|---|---|
+| Login and register are two separate pages, each a single centered card. | One task per page. Nothing competes with the form. |
+| Login asks only for email and password. | The minimum needed to sign in. |
+| Register asks for name, email, password and account type (Customer or Manager). | The account type is a select, as agreed for the course demo. Anyone can choose Manager. |
+| Errors appear inline above the form, and the email (or name) is kept after a failed attempt. | The user does not retype everything. The password is never echoed back. |
+| A failed login always says "Invalid email or password." | It does not reveal whether an email is registered. |
+| Password rules are short and shown under the field: at least 8 characters. | Clear and checkable before submitting. The server enforces them again. |
+| Registering signs the user in immediately. | Saves a step. |
+| Signed-in users who open the login or register page are sent to the app. | Avoids a confusing second login form. |
+| "Sign out" is a POST button, not a link. | A link could be triggered by another site. The button carries a CSRF token. |
