@@ -29,7 +29,8 @@ public final class AccessPolicy {
     private static final Set<String> MANAGER_PREFIX = Set.of("/staff", "/api/staff");
 
     private static final Set<String> CUSTOMER_PREFIX = Set.of(
-            "/restaurants.jsp", "/my-bookings.jsp", "/api/restaurants", "/api/my-bookings", "/api/bookings");
+            "/restaurants.jsp", "/my-bookings.jsp", "/api/restaurants", "/api/availability",
+            "/api/my-bookings", "/api/bookings");
 
     private AccessPolicy() {
     }
