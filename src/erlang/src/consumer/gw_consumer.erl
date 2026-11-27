@@ -69,8 +69,15 @@ handle_info(#'basic.consume_ok'{}, State) ->
 
 handle_info({#'basic.deliver'{delivery_tag = Tag}, #amqp_msg{props = Props, payload = Body}},
             #st{id = Id, chan = Chan, db = Db} = State) ->
-    CancelFun = fun(ReservationId, CustomerId) -> gw_db:cancel_booking(Db, ReservationId, CustomerId) end,
-    case gw_cancel:handle(Body, CancelFun) of
+    Handlers = #{
+        cancel => fun(ReservationId, CustomerId) ->
+                      gw_db:cancel_booking(Db, ReservationId, CustomerId)
+                  end,
+        book => fun(RequestId, CustomerId, RestaurantId, SlotId, Guests) ->
+                    gw_db:book_table(Db, RequestId, CustomerId, RestaurantId, SlotId, Guests)
+                end
+    },
+    case gw_dispatch:handle(Body, Id, Handlers) of
         {reply, Reply} ->
             maybe_reply(Chan, Props, Reply),
             amqp_channel:cast(Chan, #'basic.ack'{delivery_tag = Tag}),
@@ -163,10 +170,14 @@ subscribe(#st{id = Id, chan = Chan} = State) ->
     State#st{ctag = Tag}.
 
 teardown(#st{conn = Conn, chan = Chan, db = Db} = State) ->
-    [catch unlink(Pid) || Pid <- [Conn, Chan, Db], is_pid(Pid)],
-    [catch amqp_connection:close(Conn) || is_pid(Conn)],
-    [catch mysql:stop(Db) || is_pid(Db)],
+    [quietly(fun() -> unlink(Pid) end) || Pid <- [Conn, Chan, Db], is_pid(Pid)],
+    [quietly(fun() -> amqp_connection:close(Conn) end) || is_pid(Conn)],
+    [quietly(fun() -> mysql:stop(Db) end) || is_pid(Db)],
     State#st{conn = undefined, chan = undefined, db = undefined, ctag = undefined}.
+
+%% Closing something that is already gone must not crash the consumer.
+quietly(Fun) ->
+    try Fun() catch _:_ -> ok end.
 
 %% ---- replying ----
 
