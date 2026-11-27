@@ -3,7 +3,7 @@
     <nav aria-label="Main">
         <c:choose>
             <c:when test="${sessionScope.user.role == 'MANAGER'}">
-                <a href="${pageContext.request.contextPath}/manager/home.jsp">Dashboard</a>
+                <a href="${pageContext.request.contextPath}/staff/home.jsp">Dashboard</a>
             </c:when>
             <c:otherwise>
                 <a href="${pageContext.request.contextPath}/restaurants.jsp">Restaurants</a>
