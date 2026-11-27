@@ -99,6 +99,57 @@ docker build --target test src/erlang
 
 or locally with Erlang/OTP 27 or newer and rebar3: `cd src/erlang && rebar3 eunit`.
 
+## Developing
+
+### Day-to-day loop
+Run these from `src/erlang/` (tests) or the repository root (Docker). Local `rebar3` needs Erlang/OTP 27 or newer;
+without it, use the Docker commands.
+
+1. **Change the code.**
+2. **Run the tests.** `rebar3 eunit` locally, or `docker build --target test src/erlang`. They need no RabbitMQ or MySQL.
+3. **Run it for real.** `docker compose up -d --build erlang-worker`, then `curl http://127.0.0.1:8090/health` and
+   `docker compose logs -f erlang-worker`. The health status must be `UP` with every worker `ready`.
+4. **Test recovery.** Crash a consumer on purpose (command in [Restart behaviour](#restart-behaviour)) and check that
+   `/health` shows `restarts` going up and the worker coming back `ready`.
+5. **Test the whole path** through the web app (see the root README): a cancel must still return `CANCELLED`.
+6. **Update the docs** that your change touches (this README, and `documentation/context/OUT_OF_SCOPE.md` for any shortcut).
+
+### Adding a module or component
+1. **Folder and name.** Create `src/<component>/` and name its modules `gw_*`. One folder per component.
+2. **Keep logic testable.** Put decisions in plain functions that receive the database call or other side effect as an
+   argument, like `gw_cancel:handle/2` does. Process code (`gen_server`) should only wire things together.
+3. **If it is a supervised process,** give the module a `child_spec/0` and add it to `gatherseat_worker:init/1`. That
+   main file is the only place where components are started; a component never starts another one.
+   - Order matters: the top supervisor is `rest_for_one`, so a crash restarts everything listed **after** the crashed child.
+   - Add its registered name to `registered` in `src/gatherseat_worker.app.src`.
+4. **Configuration.** Read settings from environment variables in `gw_config`. Add them to the `erlang-worker` service in
+   `compose.yaml` and to the [Configuration](#configuration-environment-variables-default) list below. Never hard-code passwords.
+5. **Database.** Go through `gw_db` and stored procedures. Do not put SQL in other modules.
+6. **Health.** If operators need to see its state, add it to `gw_health` (and the table in [Health endpoint](#health-endpoint)).
+7. **Tests.** Add eunit tests in `test/`. For a supervised process add a restart test like `restart_on_kill` in
+   `test/gatherseat_worker_tests.erl`; the tests there point RabbitMQ and MySQL at a closed port on purpose.
+8. **Folder table.** Add the new folder and modules to the structure listing at the top of this file.
+
+### Adding a new command (for example `book`)
+`gw_consumer` currently calls `gw_cancel:handle/2` for every message, and any other `operation` gets `UNSUPPORTED`.
+A second command needs:
+1. a handler module in its own folder (for example `src/booking/gw_booking.erl`), written like `gw_cancel` (pure, testable);
+2. a database function in `gw_db` that calls the matching stored procedure;
+3. a small dispatcher in the consumer that picks the handler from the message's `operation`. This dispatcher does not exist yet.
+
+Keep the delivery rules: reply first, acknowledge after, and on a database error send no reply and no ack so the
+message is retried. The stored procedure must be idempotent, because a message can be delivered more than once.
+
+### Adding a dependency
+Add it to `rebar.config`, then run `rebar3 upgrade <name>` (or `rebar3 get-deps`) so `rebar.lock` is updated, and commit
+`rebar.lock`. Check that it compiles on OTP 29 (`docker build --target test src/erlang`); `amqp_client` 4.0 did not.
+
+### Rules
+- Do not commit `_build/` (it is git-ignored).
+- Passwords come from `.env` through `compose.yaml`; never write them in code or in the README.
+- After changing the RabbitMQ topology or the command format, change the worker, `messaging/contract.json` and
+  `messaging/setup_rabbitmq.py` together, and tell the web app owner.
+
 ## Configuration (environment variables, default)
 - `GATHERSEAT_RESTAURANT_IDS` `1,2`
 - `GATHERSEAT_EXCHANGE` `gatherseat.commands.v1`, `GATHERSEAT_QUEUE_PREFIX` `gatherseat.restaurant.`
