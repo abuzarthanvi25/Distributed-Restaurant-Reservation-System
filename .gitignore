@@ -2,3 +2,5 @@
 .env
 __pycache__/
 *.pyc
+# Erlang worker build output
+src/erlang/_build/
