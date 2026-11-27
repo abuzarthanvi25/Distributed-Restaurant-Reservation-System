@@ -102,6 +102,24 @@ public final class CommandPublisher {
         }
     }
 
+    /**
+     * How long to wait for a worker's reply before reporting an unknown outcome (milliseconds).
+     * GATHERSEAT_COMMAND_TIMEOUT_MS, or the older GATHERSEAT_CANCEL_TIMEOUT_MS, or 5000.
+     */
+    public static long replyTimeoutMs() {
+        for (String name : new String[]{"GATHERSEAT_COMMAND_TIMEOUT_MS", "GATHERSEAT_CANCEL_TIMEOUT_MS"}) {
+            String v = System.getenv(name);
+            if (v != null && !v.isEmpty()) {
+                try {
+                    return Long.parseLong(v);
+                } catch (NumberFormatException ignored) {
+                    // try the next name, then the default
+                }
+            }
+        }
+        return 5000;
+    }
+
     public void close() {
         Connection c = connection;
         connection = null;
@@ -120,8 +138,10 @@ public final class CommandPublisher {
             String code = obj.get("code").getAsString();
             String message = obj.has("message") && !obj.get("message").isJsonNull()
                     ? obj.get("message").getAsString() : null;
+            Long reservationId = obj.has("reservation_id") && !obj.get("reservation_id").isJsonNull()
+                    ? obj.get("reservation_id").getAsLong() : null;
             return switch (code) {
-                case "CANCELLED", "ALREADY_CANCELLED" -> CommandResult.success(code);
+                case "CONFIRMED", "CANCELLED", "ALREADY_CANCELLED" -> CommandResult.success(code, reservationId);
                 default -> CommandResult.rejected(code, message);
             };
         } catch (RuntimeException e) {
