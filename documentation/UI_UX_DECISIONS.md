@@ -31,3 +31,16 @@ The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css
 | Managers get a simple dashboard with a "Coming soon" card. | A real destination, without inventing features that are not built yet. |
 | Opening a page the user may not use shows a small "Access denied" card with one link back home. | A clear reason and a way out, instead of a raw server error page. |
 | Pages that need sign-in send anonymous visitors to the login page. | The same behaviour for every protected page. |
+
+## My bookings page (M4)
+| Decision | Why |
+|---|---|
+| A single table: Restaurant, Date, Time, Guests, Status. | The few facts a customer needs, readable at a glance. No detail pages. |
+| Newest slot first. | The most relevant bookings are at the top. |
+| Status is a small coloured label with the word spelled out (Confirmed, Cancelled). | Colour alone is never the only signal. |
+| Cancelled bookings stay in the list, greyed out. | The customer can see what happened to a booking. |
+| The page says "Loading your bookings...", then the table, or "You have no bookings yet." | The user always knows what the page is doing. |
+| Load failures show a red message in the same place, not a blank page. | The user knows to try again. |
+| The page text says "Only you can see them." | Tells customers their bookings are private. The server enforces it using the signed-in session. |
+| Dates are shown in the browser's English (UK) format, for example "Tue, 1 Dec 2026", with 24-hour times. | Unambiguous. Slot times have no time zone, so they are shown as stored. |
+| The table scrolls sideways on small screens instead of squeezing. | Stays readable on a phone. |

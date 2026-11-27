@@ -52,3 +52,14 @@ Legend: **Risk** is the impact if it stays undone. **Effort** is a rough estimat
 | Q1 | **Browser-based UI testing.** Checks so far use curl against a running Tomcat. | No browser automation set up. | Low | Medium |
 | Q2 | **Accessibility audit** (screen reader, contrast). Basic practice only: labels, focus outline, `role="alert"`. | Minimal UI requested. | Low | Small |
 | Q3 | **Internationalisation.** All text is English and hard-coded. | Not requested. | None | Medium |
+
+## My bookings (M4)
+
+| # | Item | Why skipped | Risk | Effort |
+|---|---|---|---|---|
+| B1 | **Pagination, sorting, filtering and search** of bookings. The list returns every booking. | A customer has few bookings at this scale. | Low | Small to medium |
+| B2 | **Upcoming vs past grouping.** Past bookings are listed with the rest. | Keeps the page simple. | None | Small |
+| B3 | **Live updates.** The list loads once. A booking changed elsewhere appears only after reload. | Needs the WebSocket events feature. | Low | Medium |
+| B4 | **Time zones.** Slots are stored without a time zone and shown as stored. | The schema has no time zone. | Low for one city | Medium |
+| B5 | **Booking detail view and table number.** Not shown, although the query could include them. | Minimal UI. | None | Small |
+| B6 | **Automated browser test of the page.** The API and page delivery were tested with curl, and the JavaScript was syntax-checked. Rendering was not checked in a browser. | No browser tooling here. | Low | Medium |
