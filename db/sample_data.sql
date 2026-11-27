@@ -1,7 +1,8 @@
-INSERT INTO app_user (id, name, email, role) VALUES
-(1, 'Customer One', 'customer1@gatherseat.test', 'CUSTOMER'),
-(2, 'Customer Two', 'customer2@gatherseat.test', 'CUSTOMER'),
-(3, 'Restaurant Manager', 'manager@gatherseat.test', 'MANAGER');
+-- Dev password for all seed users: GatherSeat#2026 (bcrypt, cost 12). Development only.
+INSERT INTO app_user (id, name, email, password_hash, role) VALUES
+(1, 'Customer One', 'customer1@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'CUSTOMER'),
+(2, 'Customer Two', 'customer2@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'CUSTOMER'),
+(3, 'Restaurant Manager', 'manager@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'MANAGER');
 
 INSERT INTO restaurant (id, name, city) VALUES
 (1, 'GatherSeat Pisa', 'Pisa'),

@@ -2,6 +2,7 @@
 package it.unipi.dsmt.gatherseatweb.servlet;
 
 import com.google.gson.Gson;
+import it.unipi.dsmt.gatherseatweb.db.Database;
 import it.unipi.dsmt.gatherseatweb.dto.ApiResponse;
 
 import jakarta.servlet.annotation.WebServlet;
@@ -25,13 +26,13 @@ public class HealthServlet extends HttpServlet {
 
         String requestId = UUID.randomUUID().toString();
 
-        ApiResponse<String> result = ApiResponse.success(
-                "GatherSeat is running",
-                requestId,
-                "OK"
-        );
+        boolean dbUp = Database.isUp();
 
-        response.setStatus(HttpServletResponse.SC_OK);
+        ApiResponse<String> result = dbUp
+                ? ApiResponse.success("GatherSeat is running", requestId, "OK")
+                : ApiResponse.error("GatherSeat is running but the database is unreachable", requestId);
+
+        response.setStatus(dbUp ? HttpServletResponse.SC_OK : HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
 
