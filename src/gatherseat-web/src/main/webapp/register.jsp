@@ -1,7 +1,7 @@
 <%@ page contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <c:if test="${not empty sessionScope.user}">
-    <c:redirect url="/restaurants.jsp"/>
+    <c:redirect url="${sessionScope.user.homePath}"/>
 </c:if>
 <c:set var="selectedRole" value="${empty role ? 'CUSTOMER' : role}"/>
 <!DOCTYPE html>

@@ -34,7 +34,7 @@ public class RegisterServlet extends HttpServlet {
         try {
             User user = auth.register(name, email, password, role);
             LoginServlet.startSession(req, user);
-            resp.sendRedirect(req.getContextPath() + LoginServlet.homeFor(user));
+            resp.sendRedirect(req.getContextPath() + user.getHomePath());
         } catch (AuthService.AuthException e) {
             fail(req, resp, e.getMessage(), name, email, role);
         } catch (SQLException | IllegalStateException e) {
