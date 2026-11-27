@@ -44,3 +44,15 @@ The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css
 | The page text says "Only you can see them." | Tells customers their bookings are private. The server enforces it using the signed-in session. |
 | Dates are shown in the browser's English (UK) format, for example "Tue, 1 Dec 2026", with 24-hour times. | Unambiguous. Slot times have no time zone, so they are shown as stored. |
 | The table scrolls sideways on small screens instead of squeezing. | Stays readable on a phone. |
+
+## Cancelling a booking (M5)
+| Decision | Why |
+|---|---|
+| A red "Cancel" button appears only on confirmed bookings. | Cancelled bookings have nothing left to do. |
+| Clicking it opens the browser's own confirm dialog that names the restaurant and the time. | Cancelling frees the table and cannot be undone. A native dialog is simple, accessible and needs no extra code. |
+| While the request runs the button is disabled and reads "Cancelling...". | Prevents double clicks and shows that something is happening. |
+| Results appear in a notice above the table: green for success, amber for "not confirmed yet", red for failure. | Colour plus clear wording. The notice is announced to screen readers. |
+| If no reply arrives in time the page says "We could not confirm the cancellation yet. Please check again in a moment." and refreshes the list. | A timeout is not a failure. The booking may already be cancelled, so the page never claims either. |
+| Clicking Cancel again after that unknown result repeats the same request. | The server treats it as a retry and cannot cancel twice. |
+| The list reloads after every attempt, whatever the result. | The table always shows the stored state. |
+| Refusals use one generic message ("This booking could not be cancelled."). | The user gets a clear outcome without internal details. |
