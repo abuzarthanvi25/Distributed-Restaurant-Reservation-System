@@ -43,7 +43,6 @@ public class CancelBookingServlet extends HttpServlet {
 
     private static final Pattern CANCEL_PATH = Pattern.compile("^/(\\d{1,18})/cancel$");
     private static final Pattern CLIENT_TOKEN = Pattern.compile("^[A-Za-z0-9-]{8,64}$");
-    private static final long DEFAULT_TIMEOUT_MS = 5000;
 
     /** Body of the "data" field in the response. */
     static final class CancelData {
@@ -101,7 +100,7 @@ public class CancelBookingServlet extends HttpServlet {
             command.addProperty("reservation_id", reservationId);
 
             CommandResult result = CommandPublisher.getInstance()
-                    .call(booking.getRestaurantId(), commandId, command, timeoutMs());
+                    .call(booking.getRestaurantId(), commandId, command, CommandPublisher.replyTimeoutMs());
             respond(resp, result, commandId, reservationId);
         } catch (SQLException | IllegalStateException e) {
             System.out.println("[gatherseat.bookings]: cancel failed: " + e.getMessage());
@@ -143,15 +142,6 @@ public class CancelBookingServlet extends HttpServlet {
             // empty or malformed body: use a fresh token
         }
         return fallback;
-    }
-
-    private static long timeoutMs() {
-        String v = System.getenv("GATHERSEAT_CANCEL_TIMEOUT_MS");
-        try {
-            return v == null || v.isEmpty() ? DEFAULT_TIMEOUT_MS : Long.parseLong(v);
-        } catch (NumberFormatException e) {
-            return DEFAULT_TIMEOUT_MS;
-        }
     }
 
     private void write(HttpServletResponse resp, int status, ApiResponse<?> body) throws IOException {
