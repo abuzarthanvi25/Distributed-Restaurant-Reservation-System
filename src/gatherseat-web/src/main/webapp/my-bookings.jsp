@@ -15,10 +15,29 @@
 
 <main class="container">
     <div class="page-header">
-        <h1>My Bookings</h1>
+        <h1>My bookings</h1>
+        <p class="muted">Your reservations. Only you can see them.</p>
+    </div>
+
+    <p id="bookings-status" class="muted" aria-live="polite"></p>
+
+    <div class="card table-wrap">
+        <table id="bookings-table" class="data-table" hidden>
+            <caption class="visually-hidden">Your reservations</caption>
+            <thead>
+            <tr>
+                <th scope="col">Restaurant</th>
+                <th scope="col">Date</th>
+                <th scope="col">Time</th>
+                <th scope="col">Guests</th>
+                <th scope="col">Status</th>
+            </tr>
+            </thead>
+            <tbody id="bookings-body"></tbody>
+        </table>
     </div>
 </main>
 
-<script src="./assets/js/pages/my-bookings.js"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/my-bookings.js"></script>
 </body>
 </html>
