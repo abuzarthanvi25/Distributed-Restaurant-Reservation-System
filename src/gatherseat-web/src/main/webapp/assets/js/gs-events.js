@@ -48,7 +48,8 @@ const GSEvents = (() => {
     function updateStatus(newState) {
         state = newState;
 
-        const statusElement = document.getElementById("conn");
+        const statusElement = document.getElementById("socket-status")
+            || document.getElementById("conn");
 
         if (!statusElement) return;
 
@@ -64,6 +65,7 @@ const GSEvents = (() => {
             labels[newState] || "Not connected";
 
         statusElement.dataset.state = newState;
+        statusElement.classList.toggle("socket-connected", newState === "connected");
     }
 
     // =========================================

@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', function () {
     'use strict';
 
     var statusEl = document.getElementById('bookings-status');
+    var emptyEl = document.getElementById('bookings-empty');
     var noticeEl = document.getElementById('bookings-notice');
     var tableEl = document.getElementById('bookings-table');
     var bodyEl = document.getElementById('bookings-body');
@@ -78,9 +79,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function render(bookings) {
         bodyEl.textContent = '';
+        emptyEl.hidden = bookings.length !== 0;
         if (bookings.length === 0) {
             tableEl.hidden = true;
-            showStatus('You have no bookings yet.', false);
+            statusEl.hidden = true;
             return;
         }
         bookings.forEach(function (b) {
