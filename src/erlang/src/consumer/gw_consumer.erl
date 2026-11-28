@@ -8,7 +8,7 @@
 %%   - on a database error nothing is replied or acknowledged, and the message is put back on the queue
 %%     after ?RETRY_DELAY_MS, so the command is retried and the caller meanwhile sees an unknown outcome;
 %%   - if this process dies after the database commit but before the ack, RabbitMQ redelivers the message
-%%     and the stored procedure answers ALREADY_CANCELLED, so the effect is never repeated.
+%%     and the stored procedure returns the existing booking or ALREADY_CANCELLED.
 -module(gw_consumer).
 -behaviour(gen_server).
 -include_lib("amqp_client/include/amqp_client.hrl").
@@ -67,7 +67,8 @@ handle_info(connect, State) ->
 handle_info(#'basic.consume_ok'{}, State) ->
     {noreply, State};
 
-handle_info({#'basic.deliver'{delivery_tag = Tag}, #amqp_msg{props = Props, payload = Body}},
+handle_info({#'basic.deliver'{delivery_tag = Tag, redelivered = Redelivered},
+             #amqp_msg{props = Props, payload = Body}},
             #st{id = Id, chan = Chan, db = Db} = State) ->
     Handlers = #{
         cancel => fun(ReservationId, CustomerId) ->
@@ -79,6 +80,7 @@ handle_info({#'basic.deliver'{delivery_tag = Tag}, #amqp_msg{props = Props, payl
     },
     case gw_dispatch:handle(Body, Id, Handlers) of
         {reply, Reply} ->
+            before_reply(Reply, Redelivered),
             maybe_reply(Chan, Props, Reply),
             amqp_channel:cast(Chan, #'basic.ack'{delivery_tag = Tag}),
             {noreply, State#st{processed = State#st.processed + 1}};
@@ -180,6 +182,17 @@ quietly(Fun) ->
     try Fun() catch _:_ -> ok end.
 
 %% ---- replying ----
+
+%% EUnit can pause a delivery after its database result, before publish and ack.
+-ifdef(TEST).
+before_reply(Reply, Redelivered) ->
+    case application:get_env(gatherseat_worker, test_before_reply) of
+        {ok, Hook} -> Hook(Reply, Redelivered);
+        undefined -> ok
+    end.
+-else.
+before_reply(_Reply, _Redelivered) -> ok.
+-endif.
 
 maybe_reply(Chan, #'P_basic'{reply_to = ReplyTo, correlation_id = CorrelationId}, Reply)
   when is_binary(ReplyTo), ReplyTo =/= <<>> ->
