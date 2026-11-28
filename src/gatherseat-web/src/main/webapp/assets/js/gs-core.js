@@ -12,6 +12,7 @@
     /**
      * Calls a JSON API under the app's context path.
      * Resolves with the parsed ApiResponse; rejects with an Error whose message is safe to show.
+     * The error also carries status (HTTP code, missing for network errors) and data (the response's data, if any).
      * Non-GET requests automatically carry the CSRF token.
      */
     function api(path, options) {
@@ -29,6 +30,8 @@
             headers: headers,
             credentials: 'same-origin',
             body: opts.body === undefined ? undefined : JSON.stringify(opts.body)
+        }).catch(function () {
+            throw new Error('Could not reach the server. Check your connection and try again.');
         }).then(function (response) {
             if (response.status === 401) {
                 window.location.href = ctx + '/index.jsp';
@@ -40,6 +43,7 @@
                 if (!response.ok || body.success === false) {
                     var error = new Error(body.message || 'Request failed.');
                     error.status = response.status;
+                    error.data = body.data;   // for example {outcome: 'NO_TABLE'}
                     throw error;
                 }
                 return body;

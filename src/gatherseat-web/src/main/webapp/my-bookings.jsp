@@ -21,6 +21,9 @@
 
     <p id="bookings-notice" class="notice" role="status" aria-live="polite" hidden></p>
     <p id="bookings-status" class="muted" aria-live="polite"></p>
+    <p id="bookings-empty" class="muted" hidden>
+        You have no bookings yet. <a href="${pageContext.request.contextPath}/restaurants.jsp">Find a table</a>.
+    </p>
 
     <div class="card table-wrap">
         <table id="bookings-table" class="data-table" hidden>
