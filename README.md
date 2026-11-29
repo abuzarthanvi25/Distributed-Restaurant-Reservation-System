@@ -344,6 +344,12 @@ Register a new account on the register page (choose Customer or Manager), or use
 | `customer1@gatherseat.test`, `customer2@gatherseat.test` | Customer |
 | `manager@gatherseat.test` | Manager |
 
+**Optional: demo restaurants.** To replace the catalogue with six dummy restaurants and two weeks of slots, run `db/seed_demo_restaurants.sql`. **It deletes every booking and the old restaurants** (users are kept). The worker must serve restaurant ids 1 to 6, which `compose.yaml` sets (run `docker compose up -d --force-recreate erlang-worker` after changing it). The tests in `tests/` expect the restaurants of `db/sample_data.sql`, so run them on a fresh database, not on a demo one.
+
+```bash
+docker compose exec -T mysql sh -c 'mysql -u gatherseat -p"$MYSQL_PASSWORD" gatherseat' < db/seed_demo_restaurants.sql
+```
+
 **7. See bookings to view and cancel**
 
 Creating bookings from the web UI is not built yet. To get data for the My bookings page, book through the existing procedure (development shortcut only):

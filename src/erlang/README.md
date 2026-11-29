@@ -163,7 +163,7 @@ Add it to `rebar.config`, then run `rebar3 upgrade <name>` (or `rebar3 get-deps`
   `messaging/setup_rabbitmq.py` together, and tell the web app owner.
 
 ## Configuration (environment variables, default)
-- `GATHERSEAT_RESTAURANT_IDS` `1,2`
+- `GATHERSEAT_RESTAURANT_IDS` `1,2` (`compose.yaml` sets `1,2,3,4,5,6` for the demo catalogue)
 - `GATHERSEAT_EXCHANGE` `gatherseat.commands.v1`, `GATHERSEAT_QUEUE_PREFIX` `gatherseat.restaurant.`
 - `GATHERSEAT_AMQP_HOST` / `_PORT` / `_USER` / `_VHOST`: `127.0.0.1` / `5672` / `gatherseat` / `/`
 - `GATHERSEAT_DB_HOST` / `_PORT` / `_USER` / `_NAME`: `127.0.0.1` / `3307` / `gatherseat` / `gatherseat`
