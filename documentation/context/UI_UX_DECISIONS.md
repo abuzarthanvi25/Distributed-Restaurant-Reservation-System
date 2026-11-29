@@ -66,3 +66,13 @@ The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css
 | Clicking Cancel again after that unknown result repeats the same request. | The server treats it as a retry and cannot cancel twice. |
 | The list reloads after every attempt, whatever the result. | The table always shows the stored state. |
 | Refusals use one generic message ("This booking could not be cancelled."). | The user gets a clear outcome without internal details. |
+
+## UI revamp (November 2026)
+
+- **Design system:** one hand-written stylesheet (`assets/css/gs.css`) with tokens (colour, spacing, radius, elevation), light and dark themes (system preference, manual toggle saved in `localStorage`), and a self-hosted Inter font. No framework and no build step.
+- **Icons:** one inline SVG sprite (`WEB-INF/jspf/icons.jspf`). Status is always icon plus word, never colour alone.
+- **Shell:** shared `head-public.jspf`, `head.jspf`, `nav.jspf`, `footer.jspf`. Sticky header, mobile menu, connection dot, notification bell, user menu with theme toggle.
+- **Find a table:** OpenTable/Resy pattern. Sticky search bar (date with previous/next day, guests stepper, quick dates), restaurant cards with time pills, booking summary as a side panel on desktop and a bottom sheet on small screens.
+- **My bookings:** Upcoming and Past & cancelled tabs, one card per booking, cancel asks for confirmation in a dialog.
+- **Accessibility:** skip link, visible focus ring, labelled landmarks, live regions, keyboard-operable menus, tabs and dialogs, `prefers-reduced-motion` respected.
+- **Unchanged:** all API calls, retry tokens (idempotency) and the UNKNOWN-outcome flow.

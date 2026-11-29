@@ -1,0 +1,13 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="preload" href="${pageContext.request.contextPath}/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="${pageContext.request.contextPath}/assets/css/gs.css?v=20261129b">
+<style>svg.icon{width:1.25em;height:1.25em;flex:none}</style>
+<script>
+    /* Apply the saved theme before first paint so there is no flash of the wrong theme. */
+    try {
+        var t = localStorage.getItem('gs-theme');
+        if (t === 'light' || t === 'dark') { document.documentElement.setAttribute('data-theme', t); }
+    } catch (e) { /* storage blocked: follow the system theme */ }
+</script>

@@ -1,5 +1,5 @@
 /* =========================================
-   My bookings page: lists the signed-in customer's own reservations and lets them cancel one
+   My bookings: lists the signed-in customer's own reservations and lets them cancel one
 ========================================= */
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -8,32 +8,42 @@ document.addEventListener('DOMContentLoaded', function () {
     var statusEl = document.getElementById('bookings-status');
     var emptyEl = document.getElementById('bookings-empty');
     var noticeEl = document.getElementById('bookings-notice');
-    var tableEl = document.getElementById('bookings-table');
-    var bodyEl = document.getElementById('bookings-body');
+    var listEl = document.getElementById('bookings-list');
+    var skeletonEl = document.getElementById('bookings-skeleton');
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
 
     // One retry token per booking while the outcome of a cancel is unknown, so retrying reuses the request.
     var pendingTokens = {};
+    var all = [];
+    var activeTab = 'upcoming';
 
-    var dateFormat = new Intl.DateTimeFormat('en-GB', {
-        weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
-    });
+    var monthFormat = new Intl.DateTimeFormat('en-GB', { month: 'short' });
+    var dayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric' });
+    var longDateFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     var timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined) { node.textContent = text; }
+        return node;
+    }
+
+    function icon(name) { return GSUI.icon(name); }
 
     function showStatus(text, isError) {
         statusEl.textContent = text;
         statusEl.className = isError ? 'form-error' : 'muted';
-        statusEl.hidden = false;
-        if (isError) {
-            statusEl.setAttribute('role', 'alert');
-        } else {
-            statusEl.removeAttribute('role');
-        }
+        statusEl.hidden = !text;
+        if (isError) { statusEl.setAttribute('role', 'alert'); } else { statusEl.removeAttribute('role'); }
     }
 
     /** kind: success | warning | error */
     function showNotice(text, kind) {
-        noticeEl.textContent = text;
+        noticeEl.textContent = '';
         noticeEl.className = 'notice notice-' + kind;
+        noticeEl.appendChild(icon(kind === 'success' ? 'check-circle' : 'alert'));
+        noticeEl.appendChild(el('span', null, text));
         noticeEl.hidden = false;
     }
 
@@ -48,98 +58,163 @@ document.addEventListener('DOMContentLoaded', function () {
         }).join('');
     }
 
-    function cell(text) {
-        var td = document.createElement('td');
-        td.textContent = text;
-        return td;
+    // ---- grouping ----
+
+    function isUpcoming(b) {
+        return b.status === 'CONFIRMED' && new Date(b.endsAt).getTime() > Date.now();
     }
 
-    function statusCell(status) {
-        var td = document.createElement('td');
-        var badge = document.createElement('span');
-        badge.className = 'status status-' + String(status).toLowerCase();
-        badge.textContent = status.charAt(0) + status.slice(1).toLowerCase();
-        td.appendChild(badge);
-        return td;
+    function groups() {
+        var upcoming = all.filter(isUpcoming).sort(function (a, b) { return new Date(a.startsAt) - new Date(b.startsAt); });
+        var past = all.filter(function (b) { return !isUpcoming(b); })
+            .sort(function (a, b) { return new Date(b.startsAt) - new Date(a.startsAt); });
+        return { upcoming: upcoming, past: past };
     }
 
-    function actionCell(booking) {
-        var td = document.createElement('td');
-        if (booking.status === 'CONFIRMED') {
-            var button = document.createElement('button');
+    // ---- rendering ----
+
+    function badge(b) {
+        var past = b.status === 'CONFIRMED' && !isUpcoming(b);
+        var kind = past ? 'past' : String(b.status).toLowerCase();
+        var label = past ? 'Completed' : b.status.charAt(0) + b.status.slice(1).toLowerCase();
+        var node = el('span', 'badge status-' + kind);
+        node.appendChild(icon(b.status === 'CANCELLED' ? 'x-circle' : 'check-circle'));
+        node.appendChild(document.createTextNode(label));
+        return node;
+    }
+
+    function detail(iconName, text) {
+        var span = el('span');
+        span.appendChild(icon(iconName));
+        span.appendChild(document.createTextNode(text));
+        return span;
+    }
+
+    function card(b) {
+        var start = new Date(b.startsAt);
+        var end = new Date(b.endsAt);
+        var item = el('li', 'card booking' + (isUpcoming(b) ? '' : ' is-inactive'));
+
+        var date = el('div', 'booking-date');
+        date.setAttribute('aria-hidden', 'true');
+        date.appendChild(el('span', 'm', monthFormat.format(start)));
+        date.appendChild(el('span', 'd', dayFormat.format(start)));
+        item.appendChild(date);
+
+        var info = el('div', 'booking-info');
+        info.appendChild(el('h3', null, b.restaurantName));
+        var details = el('div', 'booking-details');
+        details.appendChild(detail('calendar', longDateFormat.format(start)));
+        details.appendChild(detail('clock', timeFormat.format(start) + ' - ' + timeFormat.format(end)));
+        details.appendChild(detail('users', b.guests + (b.guests === 1 ? ' guest' : ' guests')));
+        details.appendChild(detail('pin', b.city));
+        info.appendChild(details);
+        item.appendChild(info);
+
+        var actions = el('div', 'booking-actions');
+        actions.appendChild(badge(b));
+        if (isUpcoming(b)) {
+            var button = el('button', 'btn btn-danger btn-small', 'Cancel booking');
             button.type = 'button';
-            button.className = 'btn btn-small btn-danger';
-            button.textContent = 'Cancel';
-            button.setAttribute('aria-label', 'Cancel booking at ' + booking.restaurantName);
-            button.addEventListener('click', function () { cancel(booking, button); });
-            td.appendChild(button);
+            button.setAttribute('aria-label', 'Cancel booking at ' + b.restaurantName + ' on ' + longDateFormat.format(start));
+            button.addEventListener('click', function () { cancel(b, button); });
+            actions.appendChild(button);
         }
-        return td;
+        item.appendChild(actions);
+        return item;
     }
 
-    function render(bookings) {
-        bodyEl.textContent = '';
-        emptyEl.hidden = bookings.length !== 0;
-        if (bookings.length === 0) {
-            tableEl.hidden = true;
-            statusEl.hidden = true;
-            return;
+    function render() {
+        var g = groups();
+        document.getElementById('count-upcoming').textContent = String(g.upcoming.length);
+        document.getElementById('count-past').textContent = String(g.past.length);
+        var shown = g[activeTab];
+
+        listEl.textContent = '';
+        shown.forEach(function (b) { listEl.appendChild(card(b)); });
+        listEl.hidden = shown.length === 0;
+        listEl.setAttribute('aria-labelledby', 'tab-' + activeTab);
+        emptyEl.hidden = shown.length !== 0;
+        if (shown.length === 0) {
+            var upcoming = activeTab === 'upcoming';
+            document.getElementById('empty-title').textContent = upcoming ? 'No upcoming bookings' : 'Nothing here yet';
+            document.getElementById('empty-text').textContent = upcoming
+                ? 'Find a table and it will show up here.'
+                : 'Completed and cancelled bookings will be listed here.';
         }
-        bookings.forEach(function (b) {
-            var start = new Date(b.startsAt);
-            var end = new Date(b.endsAt);
-            var tr = document.createElement('tr');
-            tr.appendChild(cell(b.restaurantName + ', ' + b.city));
-            tr.appendChild(cell(dateFormat.format(start)));
-            tr.appendChild(cell(timeFormat.format(start) + ' - ' + timeFormat.format(end)));
-            tr.appendChild(cell(String(b.guests)));
-            tr.appendChild(statusCell(b.status));
-            tr.appendChild(actionCell(b));
-            bodyEl.appendChild(tr);
-        });
-        statusEl.hidden = true;
-        tableEl.hidden = false;
     }
+
+    function selectTab(name, focus) {
+        activeTab = name;
+        tabs.forEach(function (tab) {
+            var on = tab.getAttribute('data-tab') === name;
+            tab.setAttribute('aria-selected', String(on));
+            tab.tabIndex = on ? 0 : -1;
+            if (on && focus) { tab.focus(); }
+        });
+        render();
+    }
+
+    tabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () { selectTab(tab.getAttribute('data-tab'), false); });
+        tab.addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') { return; }
+            var next = tabs[(index + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            selectTab(next.getAttribute('data-tab'), true);
+        });
+    });
 
     function load() {
         return GS.api('/api/my-bookings')
-            .then(function (body) { render(body.data || []); })
+            .then(function (body) {
+                all = body.data || [];
+                showStatus('', false);
+                skeletonEl.hidden = true;
+                render();
+            })
             .catch(function (error) {
-                tableEl.hidden = true;
+                skeletonEl.hidden = true;
+                listEl.hidden = true;
+                emptyEl.hidden = true;
                 showStatus(error.message, true);
             });
     }
 
     function cancel(booking, button) {
-        var when = dateFormat.format(new Date(booking.startsAt)) + ', ' +
-            timeFormat.format(new Date(booking.startsAt));
-        if (!window.confirm('Cancel your booking at ' + booking.restaurantName + ' on ' + when + '?')) {
-            return;
-        }
-        button.disabled = true;
-        button.textContent = 'Cancelling...';
+        var start = new Date(booking.startsAt);
+        GSUI.confirm({
+            title: 'Cancel this booking?',
+            message: booking.restaurantName + ', ' + longDateFormat.format(start) + ' at ' + timeFormat.format(start) +
+                '. The table will be released for other guests.',
+            confirmText: 'Cancel booking',
+            cancelText: 'Keep booking',
+            danger: true
+        }).then(function (confirmed) {
+            if (!confirmed) { return; }
+            button.classList.add('is-loading');
+            button.disabled = true;
 
-        var token = pendingTokens[booking.id] || (pendingTokens[booking.id] = newToken());
-        GS.api('/api/bookings/' + booking.id + '/cancel', { method: 'POST', body: { requestId: token } })
-            .then(function (body) {
-                var outcome = body.data && body.data.outcome;
-                if (outcome === 'UNKNOWN') {
-                    // Keep the token: a second click is a retry of the same request.
-                    showNotice(body.message, 'warning');
-                } else {
+            var token = pendingTokens[booking.id] || (pendingTokens[booking.id] = newToken());
+            return GS.api('/api/bookings/' + booking.id + '/cancel', { method: 'POST', body: { requestId: token } })
+                .then(function (body) {
+                    var outcome = body.data && body.data.outcome;
+                    if (outcome === 'UNKNOWN') {
+                        // Keep the token: a second click is a retry of the same request.
+                        showNotice(body.message, 'warning');
+                    } else {
+                        delete pendingTokens[booking.id];
+                        showNotice(body.message, 'success');
+                    }
+                })
+                .catch(function (error) {
+                    // 409: refused, 404: not found. Both are definite, so a new attempt gets a new token.
+                    // 503 / network failure: the command was not delivered, a new token is safe too.
                     delete pendingTokens[booking.id];
-                    showNotice(body.message, 'success');
-                }
-            })
-            .catch(function (error) {
-                // 409: refused, 404: not found. Both are definite, so a new attempt gets a new token.
-                // 503 / network failure: the command was not delivered, a new token is safe too.
-                delete pendingTokens[booking.id];
-                showNotice(error.message, 'error');
-            })
-            .then(load);
+                    showNotice(error.message, 'error');
+                })
+                .then(load);
+        });
     }
 
-    showStatus('Loading your bookings...', false);
     load();
 });

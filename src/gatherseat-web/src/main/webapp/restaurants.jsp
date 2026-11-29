@@ -1,11 +1,10 @@
-
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <title>Find a table – GatherSeat</title>
     <%@ include file="/WEB-INF/jspf/head.jspf" %>
+    <title>Find a table – GatherSeat</title>
 </head>
 
 <body data-ctx="${pageContext.request.contextPath}"
@@ -13,44 +12,85 @@
 
 <%@ include file="/WEB-INF/jspf/nav.jspf" %>
 
-<main class="container">
+<main class="container" id="main">
     <div class="page-header">
         <h1>Find a table</h1>
-        <p class="muted">Choose a date and the number of guests, then pick a time.</p>
+        <p>Choose a day and party size, then pick a time.</p>
     </div>
 
-    <form id="search-form" class="search-row" novalidate>
-        <div class="field">
-            <label for="search-date">Date</label>
-            <input id="search-date" name="date" type="date" required>
-        </div>
-        <div class="field">
-            <label for="search-guests">Guests</label>
-            <input id="search-guests" name="guests" type="number" min="1" max="20" value="2" inputmode="numeric" required>
-        </div>
-        <button type="submit" class="btn">Search</button>
-    </form>
+    <div class="search-bar">
+        <form id="search-form" class="search-form" novalidate>
+            <div class="search-fields">
+                <div class="date-field">
+                    <button type="button" id="day-prev" class="icon-btn btn-secondary" aria-label="Previous day">
+                        <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+                    </button>
+                    <div class="field">
+                        <label for="search-date">Date</label>
+                        <input id="search-date" name="date" type="date" required>
+                    </div>
+                    <button type="button" id="day-next" class="icon-btn btn-secondary" aria-label="Next day">
+                        <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+                    </button>
+                </div>
+                <div class="stepper">
+                    <button type="button" id="guests-minus" class="icon-btn btn-secondary" aria-label="Fewer guests">
+                        <svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg>
+                    </button>
+                    <div class="field">
+                        <label for="search-guests">Guests</label>
+                        <input id="search-guests" name="guests" type="number" min="1" max="20" value="2" inputmode="numeric" required>
+                    </div>
+                    <button type="button" id="guests-plus" class="icon-btn btn-secondary" aria-label="More guests">
+                        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+                    </button>
+                </div>
+            </div>
+            <button type="submit" id="search-button" class="btn">
+                <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg> Find a table
+            </button>
+            <div class="quick" role="group" aria-label="Quick dates">
+                <button type="button" class="chip" data-offset="0">Today</button>
+                <button type="button" class="chip" data-offset="1">Tomorrow</button>
+                <button type="button" class="chip" data-offset="2">In 2 days</button>
+            </div>
+        </form>
+    </div>
 
     <p id="booking-notice" class="notice" role="status" aria-live="polite" hidden></p>
     <p id="search-status" class="muted" aria-live="polite"></p>
 
-    <div id="results"></div>
+    <div class="results-layout">
+        <div id="results" class="results" aria-busy="false"></div>
 
-    <section id="confirm-panel" class="card confirm-panel" aria-labelledby="confirm-title" hidden>
-        <h2 id="confirm-title">Confirm booking</h2>
-        <dl class="summary">
-            <dt>Restaurant</dt><dd id="confirm-restaurant"></dd>
-            <dt>Date</dt><dd id="confirm-date"></dd>
-            <dt>Time</dt><dd id="confirm-time"></dd>
-            <dt>Guests</dt><dd id="confirm-guests"></dd>
-        </dl>
-        <div class="actions">
-            <button id="confirm-button" type="button" class="btn">Confirm booking</button>
-            <button id="confirm-back" type="button" class="btn btn-secondary">Back</button>
-        </div>
-    </section>
+        <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+        <aside id="confirm-panel" class="card summary-panel" aria-labelledby="confirm-title">
+            <div id="summary-empty" class="summary-empty">
+                <h2>Your booking</h2>
+                <p>Select a time to see your booking summary here.</p>
+            </div>
+            <div id="summary-body" class="stack" hidden>
+                <h2 id="confirm-title"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg> Confirm booking</h2>
+                <dl class="summary">
+                    <dt>Restaurant</dt><dd id="confirm-restaurant"></dd>
+                    <dt>Date</dt><dd id="confirm-date"></dd>
+                    <dt>Time</dt><dd id="confirm-time"></dd>
+                    <dt>Guests</dt><dd id="confirm-guests"></dd>
+                </dl>
+                <p class="next-step">
+                    <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+                    <span>Your table is held as soon as you confirm. You can cancel any time from My bookings.</span>
+                </p>
+                <div class="stack" style="gap:8px">
+                    <button id="confirm-button" type="button" class="btn btn-block">Confirm booking</button>
+                    <button id="confirm-back" type="button" class="btn btn-secondary btn-block">Back</button>
+                </div>
+            </div>
+        </aside>
+    </div>
 </main>
 
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js"></script>
+<%@ include file="/WEB-INF/jspf/footer.jspf" %>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261129b"></script>
 </body>
 </html>

@@ -8,10 +8,14 @@ document.addEventListener('DOMContentLoaded', function () {
     var form = document.getElementById('search-form');
     var dateInput = document.getElementById('search-date');
     var guestsInput = document.getElementById('search-guests');
+    var searchButton = document.getElementById('search-button');
     var noticeEl = document.getElementById('booking-notice');
     var statusEl = document.getElementById('search-status');
     var resultsEl = document.getElementById('results');
     var panel = document.getElementById('confirm-panel');
+    var summaryEmpty = document.getElementById('summary-empty');
+    var summaryBody = document.getElementById('summary-body');
+    var backdrop = document.getElementById('sheet-backdrop');
     var confirmButton = document.getElementById('confirm-button');
     var backButton = document.getElementById('confirm-back');
 
@@ -32,7 +36,8 @@ document.addEventListener('DOMContentLoaded', function () {
     };
 
     var lastSearch = { date: '', guests: 2 };   // what the results on screen are for
-    var selection = null;                        // the slot in the confirm panel
+    var selection = null;                        // the slot in the summary panel
+    var selectedButton = null;
     var token = null;                            // retry token of the booking in progress
     var tokenKey = null;                         // which selection the token belongs to
 
@@ -45,6 +50,8 @@ document.addEventListener('DOMContentLoaded', function () {
         return node;
     }
 
+    function icon(name) { return GSUI.icon(name); }
+
     function newToken() {
         if (window.crypto && window.crypto.randomUUID) {
             return window.crypto.randomUUID();
@@ -56,6 +63,18 @@ document.addEventListener('DOMContentLoaded', function () {
         }).join('');
     }
 
+    function localIso(date) {
+        var m = String(date.getMonth() + 1).padStart(2, '0');
+        var d = String(date.getDate()).padStart(2, '0');
+        return date.getFullYear() + '-' + m + '-' + d;
+    }
+
+    function addDays(iso, days) {
+        var parts = iso.split('-').map(Number);
+        var date = new Date(parts[0], parts[1] - 1, parts[2] + days);
+        return localIso(date);
+    }
+
     function showStatus(text, isError) {
         statusEl.textContent = text;
         statusEl.className = isError ? 'form-error' : 'muted';
@@ -65,14 +84,17 @@ document.addEventListener('DOMContentLoaded', function () {
 
     /** kind: success | warning | error. A link can follow the text, for example to My bookings. */
     function showNotice(text, kind, linkHref, linkText) {
-        noticeEl.textContent = text;
+        noticeEl.textContent = '';
         noticeEl.className = 'notice notice-' + kind;
+        noticeEl.appendChild(icon(kind === 'success' ? 'check-circle' : 'alert'));
+        var body = el('span', null, text);
         if (linkHref) {
-            noticeEl.appendChild(document.createTextNode(' '));
+            body.appendChild(document.createTextNode(' '));
             var link = el('a', null, linkText);
             link.href = GS.ctx + linkHref;
-            noticeEl.appendChild(link);
+            body.appendChild(link);
         }
+        noticeEl.appendChild(body);
         noticeEl.hidden = false;
     }
 
@@ -85,6 +107,12 @@ document.addEventListener('DOMContentLoaded', function () {
         return restaurantId + '|' + slotId + '|' + guests;
     }
 
+    function setBusy(busy) {
+        resultsEl.setAttribute('aria-busy', String(busy));
+        searchButton.classList.toggle('is-loading', busy);
+        searchButton.disabled = busy;
+    }
+
     // ---- search and results ----
 
     function parseGuests() {
@@ -95,15 +123,61 @@ document.addEventListener('DOMContentLoaded', function () {
         return Number(value);
     }
 
+    function skeletons() {
+        resultsEl.textContent = '';
+        for (var i = 0; i < 2; i++) {
+            var card = el('div', 'card restaurant');
+            card.setAttribute('aria-hidden', 'true');
+            var head = el('div', 'restaurant-head');
+            head.appendChild(el('div', 'skeleton cover'));
+            var lines = el('div', 'stack');
+            lines.style.flex = '1';
+            lines.appendChild(el('div', 'skeleton skeleton-line'));
+            var short = el('div', 'skeleton skeleton-line');
+            short.style.width = '40%';
+            lines.appendChild(short);
+            head.appendChild(lines);
+            card.appendChild(head);
+            var tall = el('div', 'skeleton');
+            tall.style.height = '52px';
+            card.appendChild(tall);
+            resultsEl.appendChild(card);
+        }
+    }
+
     function search(date, guests) {
         var query = '?guests=' + encodeURIComponent(guests) + (date ? '&date=' + encodeURIComponent(date) : '');
-        showStatus('Looking for tables...', false);
+        showStatus('', false);
+        setBusy(true);
+        skeletons();
         return GS.api('/api/availability' + query)
             .then(function (body) { render(body.data); })
             .catch(function (error) {
                 resultsEl.textContent = '';
                 showStatus(error.message, true);
-            });
+            })
+            .then(function () { setBusy(false); });
+    }
+
+    function initials(name) {
+        var words = String(name).trim().split(/\s+/);
+        return (words[0].charAt(0) + (words.length > 1 ? words[1].charAt(0) : '')).toUpperCase();
+    }
+
+    function hue(name) {
+        var h = 0;
+        for (var i = 0; i < name.length; i++) { h = (h * 31 + name.charCodeAt(i)) % 360; }
+        return h;
+    }
+
+    function emptyState(title, text) {
+        var box = el('div', 'card empty');
+        var iconWrap = el('span', 'empty-icon');
+        iconWrap.appendChild(icon('calendar'));
+        box.appendChild(iconWrap);
+        box.appendChild(el('h2', null, title));
+        box.appendChild(el('p', null, text));
+        return box;
     }
 
     function render(data) {
@@ -111,12 +185,38 @@ document.addEventListener('DOMContentLoaded', function () {
         dateInput.value = data.date;
         guestsInput.value = data.guests;
         resultsEl.textContent = '';
-        showStatus(data.restaurants.length === 0 ? 'There are no restaurants yet.' : '', false);
+        selectedButton = null;
+        showStatus(data.restaurants.length === 0 ? '' : dateFormat.format(new Date(data.date + 'T12:00:00')) +
+            ' · table for ' + data.guests, false);
+
+        if (data.restaurants.length === 0) {
+            resultsEl.appendChild(emptyState('No restaurants yet', 'Restaurants will appear here as soon as they join GatherSeat.'));
+            return;
+        }
 
         data.restaurants.forEach(function (restaurant) {
             var card = el('section', 'card restaurant');
-            card.appendChild(el('h2', null, restaurant.name));
-            card.appendChild(el('p', 'muted', restaurant.city + ' · tables seat up to ' + restaurant.maxGuests));
+            var head = el('div', 'restaurant-head');
+            var cover = el('div', 'cover', initials(restaurant.name));
+            cover.setAttribute('aria-hidden', 'true');
+            var h = hue(restaurant.name);
+            cover.style.background = 'linear-gradient(135deg, hsl(' + h + ' 55% 40%), hsl(' + ((h + 40) % 360) + ' 60% 30%))';
+            head.appendChild(cover);
+
+            var info = el('div');
+            info.appendChild(el('h2', null, restaurant.name));
+            var meta = el('div', 'restaurant-meta');
+            var city = el('span');
+            city.appendChild(icon('pin'));
+            city.appendChild(document.createTextNode(restaurant.city));
+            var seats = el('span');
+            seats.appendChild(icon('users'));
+            seats.appendChild(document.createTextNode('Tables seat up to ' + restaurant.maxGuests));
+            meta.appendChild(city);
+            meta.appendChild(seats);
+            info.appendChild(meta);
+            head.appendChild(info);
+            card.appendChild(head);
 
             if (restaurant.slots.length === 0) {
                 card.appendChild(el('p', 'muted', 'No time slots on this day.'));
@@ -141,20 +241,22 @@ document.addEventListener('DOMContentLoaded', function () {
         var label = STATE_LABEL[slot.state] || slot.state;
         var button = el('button', 'slot slot-' + slot.state.toLowerCase());
         button.type = 'button';
-        button.appendChild(el('span', 'slot-time', timeRange(slot)));
+        button.appendChild(el('span', 'slot-time', timeFormat.format(new Date(slot.startsAt))));
         button.appendChild(el('span', 'slot-state', label));
+        button.title = timeRange(slot) + ' · ' + label;
         button.setAttribute('aria-label', restaurant.name + ', ' + timeRange(slot) + ', ' + label);
         if (slot.state === 'OPEN') {
-            button.addEventListener('click', function () { openConfirm(restaurant, slot, guests); });
+            button.setAttribute('aria-pressed', 'false');
+            button.addEventListener('click', function () { openConfirm(restaurant, slot, guests, button); });
         } else {
             button.disabled = true;
         }
         return button;
     }
 
-    // ---- confirm panel ----
+    // ---- booking summary (side panel on desktop, bottom sheet on small screens) ----
 
-    function openConfirm(restaurant, slot, guests) {
+    function openConfirm(restaurant, slot, guests, button) {
         selection = {
             restaurantId: restaurant.id,
             slotId: slot.slotId,
@@ -163,6 +265,10 @@ document.addEventListener('DOMContentLoaded', function () {
             date: dateFormat.format(new Date(slot.startsAt)),
             time: timeRange(slot)
         };
+        if (selectedButton) { selectedButton.setAttribute('aria-pressed', 'false'); }
+        selectedButton = button;
+        button.setAttribute('aria-pressed', 'true');
+
         // A new selection gets a new retry token. The same selection keeps its token, so asking again
         // after an unknown outcome repeats the same request instead of making a second booking.
         var key = slotKey(restaurant.id, slot.slotId, guests);
@@ -176,19 +282,33 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('confirm-guests').textContent = String(guests);
         hideNotice();
         resetConfirmButton();
-        panel.hidden = false;
-        if (panel.scrollIntoView) { panel.scrollIntoView({ block: 'nearest' }); }
+        summaryEmpty.hidden = true;
+        summaryBody.hidden = false;
+        panel.classList.add('is-open');
+        backdrop.hidden = false;
         confirmButton.focus();
     }
 
+    function setConfirmLoading(loading) {
+        confirmButton.classList.toggle('is-loading', loading);
+        confirmButton.disabled = loading;
+    }
+
     function resetConfirmButton(text) {
-        confirmButton.disabled = false;
+        setConfirmLoading(false);
         confirmButton.textContent = text || 'Confirm booking';
     }
 
     function closeConfirm() {
-        panel.hidden = true;
+        var returnTo = selectedButton;
+        summaryBody.hidden = true;
+        summaryEmpty.hidden = false;
+        panel.classList.remove('is-open');
+        backdrop.hidden = true;
+        if (selectedButton) { selectedButton.setAttribute('aria-pressed', 'false'); }
+        selectedButton = null;
         selection = null;
+        if (returnTo && document.body.contains(returnTo)) { returnTo.focus(); }
     }
 
     function dropToken() {
@@ -199,8 +319,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function confirmBooking() {
         if (!selection) { return; }
         var current = selection;
-        confirmButton.disabled = true;
-        confirmButton.textContent = 'Booking...';
+        setConfirmLoading(true);
 
         GS.api('/api/bookings', {
             method: 'POST',
@@ -219,7 +338,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             dropToken();
             closeConfirm();
-            showNotice('Booking confirmed.', 'success', '/my-bookings.jsp', 'View my bookings');
+            GSUI.toast('Booking confirmed.', 'success', { href: '/my-bookings.jsp', text: 'View my bookings' });
             return search(lastSearch.date, lastSearch.guests);
         }).catch(function (error) {
             if (error.status === 409) {
@@ -243,8 +362,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // ---- events ----
 
-    form.addEventListener('submit', function (event) {
-        event.preventDefault();
+    function submitSearch() {
         var guests = parseGuests();
         if (!dateInput.value) {
             showStatus('Choose a date.', true);
@@ -257,14 +375,47 @@ document.addEventListener('DOMContentLoaded', function () {
         closeConfirm();
         hideNotice();
         search(dateInput.value, guests);
+    }
+
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        submitSearch();
+    });
+
+    function shiftDay(delta) {
+        var base = dateInput.value || localIso(new Date());
+        var next = addDays(base, delta);
+        if (next < dateInput.min) { return; }
+        dateInput.value = next;
+        submitSearch();
+    }
+    document.getElementById('day-prev').addEventListener('click', function () { shiftDay(-1); });
+    document.getElementById('day-next').addEventListener('click', function () { shiftDay(1); });
+
+    function shiftGuests(delta) {
+        var current = parseGuests() || 2;
+        guestsInput.value = Math.min(MAX_GUESTS, Math.max(1, current + delta));
+    }
+    document.getElementById('guests-minus').addEventListener('click', function () { shiftGuests(-1); });
+    document.getElementById('guests-plus').addEventListener('click', function () { shiftGuests(1); });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.chip[data-offset]'), function (chip) {
+        chip.addEventListener('click', function () {
+            dateInput.value = addDays(localIso(new Date()), Number(chip.getAttribute('data-offset')));
+            submitSearch();
+        });
     });
 
     confirmButton.addEventListener('click', confirmBooking);
     backButton.addEventListener('click', closeConfirm);
+    backdrop.addEventListener('click', closeConfirm);
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && selection) { closeConfirm(); }
+    });
 
     // ---- start ----
 
-    dateInput.min = new Date().toISOString().slice(0, 10);
+    dateInput.min = localIso(new Date());
     search('', 2);                       // the server picks the first day that has upcoming slots
     // GSEvents is a top-level const of gs-events.js, so it is not a property of window.
     if (typeof GSEvents !== 'undefined') { GSEvents.connect(); }

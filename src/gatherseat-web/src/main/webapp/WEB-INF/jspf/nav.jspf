@@ -1,32 +1,61 @@
+<%@ include file="/WEB-INF/jspf/icons.jspf" %>
+<a class="skip-link" href="#main">Skip to content</a>
+<c:set var="gsPath" value="${pageContext.request.servletPath}"/>
+<c:set var="gsInitial" value="${fn:toUpperCase(fn:substring(sessionScope.user.name, 0, 1))}"/>
 <header class="topbar">
-    <a class="brand" href="${pageContext.request.contextPath}${sessionScope.user.homePath}">GatherSeat</a>
-    <nav aria-label="Main">
-        <c:choose>
-            <c:when test="${sessionScope.user.role == 'MANAGER'}">
-                <a href="${pageContext.request.contextPath}/staff/home.jsp">Dashboard</a>
-            </c:when>
-            <c:otherwise>
-                <a href="${pageContext.request.contextPath}/restaurants.jsp">Restaurants</a>
-                <a href="${pageContext.request.contextPath}/my-bookings.jsp">My bookings</a>
-            </c:otherwise>
-        </c:choose>
-    </nav>
-    <div class="topbar-right">
-        <span class="user-chip">
-            <c:out value="${sessionScope.user.name}"/>
-            <span class="muted">(${sessionScope.user.role == 'MANAGER' ? 'Manager' : 'Customer'})</span>
-        </span>
-        <span id="conn" class="conn" role="status">Socket Status: <span id="socket-status">Not connected</span></span>
-        <button type="button" id="bell" class="bell" aria-expanded="false" aria-controls="notif-panel">
-            Notifications <span id="bell-count" class="badge" hidden>0</span>
+    <div class="topbar-inner">
+        <button type="button" id="nav-toggle" class="icon-btn nav-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Menu">
+            <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
         </button>
-        <form method="post" action="${pageContext.request.contextPath}/logout">
-            <input type="hidden" name="csrf" value="<c:out value='${sessionScope.csrfToken}'/>">
-            <button type="submit" class="link">Sign out</button>
-        </form>
+        <a class="brand" href="${pageContext.request.contextPath}${sessionScope.user.homePath}">
+            <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-logo"/></svg></span>
+            GatherSeat
+        </a>
+        <nav id="main-nav" class="main-nav" aria-label="Main">
+            <c:choose>
+                <c:when test="${sessionScope.user.role == 'MANAGER'}">
+                    <a href="${pageContext.request.contextPath}/staff/home.jsp" ${fn:startsWith(gsPath, '/staff') ? 'aria-current="page"' : ''}>Dashboard</a>
+                </c:when>
+                <c:otherwise>
+                    <a href="${pageContext.request.contextPath}/restaurants.jsp" ${gsPath == '/restaurants.jsp' ? 'aria-current="page"' : ''}>Find a table</a>
+                    <a href="${pageContext.request.contextPath}/my-bookings.jsp" ${gsPath == '/my-bookings.jsp' ? 'aria-current="page"' : ''}>My bookings</a>
+                </c:otherwise>
+            </c:choose>
+        </nav>
+        <div class="topbar-right">
+            <span id="conn" class="conn" role="status" title="Live updates connection">
+                <span id="socket-status" data-state="disconnected">Not connected</span>
+            </span>
+            <button type="button" id="bell" class="icon-btn" aria-expanded="false" aria-controls="notif-panel" aria-label="Notifications">
+                <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
+                <span id="bell-count" class="bell-count" hidden>0</span>
+            </button>
+            <button type="button" id="user-btn" class="user-btn" aria-expanded="false" aria-controls="user-menu" aria-haspopup="true">
+                <span class="avatar" aria-hidden="true"><c:out value="${gsInitial}"/></span>
+                <span class="user-name"><c:out value="${sessionScope.user.name}"/></span>
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron-right" transform="rotate(90 12 12)"/></svg>
+            </button>
+            <div id="user-menu" class="menu" hidden>
+                <div class="menu-head">
+                    <strong><c:out value="${sessionScope.user.name}"/></strong>
+                    <span class="muted">${sessionScope.user.role == 'MANAGER' ? 'Manager' : 'Customer'}</span>
+                </div>
+                <button type="button" id="theme-toggle" class="menu-item">
+                    <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
+                    <span id="theme-label">Dark mode</span>
+                </button>
+                <form method="post" action="${pageContext.request.contextPath}/logout">
+                    <input type="hidden" name="csrf" value="<c:out value='${sessionScope.csrfToken}'/>">
+                    <button type="submit" class="menu-item">
+                        <svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg> Sign out
+                    </button>
+                </form>
+            </div>
+            <section id="notif-panel" class="panel" hidden aria-label="Notifications">
+                <h2>Notifications</h2>
+                <ul id="notif-list"></ul>
+                <p id="notif-empty" class="muted">You are all caught up.</p>
+            </section>
+        </div>
     </div>
-    <section id="notif-panel" class="panel" hidden aria-label="Notifications">
-        <ul id="notif-list"></ul>
-        <p id="notif-empty" class="muted">No notifications yet.</p>
-    </section>
 </header>

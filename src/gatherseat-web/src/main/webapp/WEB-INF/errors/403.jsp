@@ -3,21 +3,20 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <%@ include file="/WEB-INF/jspf/head-public.jspf" %>
     <title>Access denied - GatherSeat</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/css/gs.css">
 </head>
-<body class="auth-page">
-<main class="auth-card card">
+<body class="error-page">
+<main class="error-card card" id="main">
+    <div class="error-code" aria-hidden="true">403</div>
     <h1>Access denied</h1>
-    <p class="muted"><c:out value="${empty requestScope['jakarta.servlet.error.message'] ? 'You do not have access to this page.' : requestScope['jakarta.servlet.error.message']}"/></p>
+    <p><c:out value="${empty requestScope['jakarta.servlet.error.message'] ? 'You do not have access to this page.' : requestScope['jakarta.servlet.error.message']}"/></p>
     <c:choose>
         <c:when test="${not empty sessionScope.user}">
-            <p class="auth-alt"><a href="${pageContext.request.contextPath}${sessionScope.user.homePath}">Back to my home page</a></p>
+            <a class="btn" href="${pageContext.request.contextPath}${sessionScope.user.homePath}">Go to my home page</a>
         </c:when>
         <c:otherwise>
-            <p class="auth-alt"><a href="${pageContext.request.contextPath}/index.jsp">Sign in</a></p>
+            <a class="btn" href="${pageContext.request.contextPath}/index.jsp">Sign in</a>
         </c:otherwise>
     </c:choose>
 </main>

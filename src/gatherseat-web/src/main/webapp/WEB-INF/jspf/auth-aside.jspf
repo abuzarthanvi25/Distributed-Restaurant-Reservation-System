@@ -1,0 +1,12 @@
+<aside class="auth-aside" aria-hidden="true">
+    <a class="brand" tabindex="-1" href="${pageContext.request.contextPath}/index.jsp">
+        <span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span> GatherSeat
+    </a>
+    <h2>Book the table. Bring the group.</h2>
+    <p>Reserve in seconds, confirm with your friends, and never lose a table to a double booking.</p>
+    <ul>
+        <li><svg class="icon"><use href="#i-check-circle"/></svg> Real-time availability</li>
+        <li><svg class="icon"><use href="#i-check-circle"/></svg> No double bookings, guaranteed</li>
+        <li><svg class="icon"><use href="#i-check-circle"/></svg> Safe recovery if something fails</li>
+    </ul>
+</aside>
