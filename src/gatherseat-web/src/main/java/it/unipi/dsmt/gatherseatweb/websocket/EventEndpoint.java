@@ -28,7 +28,7 @@ public class EventEndpoint {
                 "[gatherseat.websocket]: WebSocket connected: " + session.getId()
         );
 
-        sendMessage(session, "Connected to GatherSeat events");
+        sendMessage(session, json("connected", "Connected to GatherSeat events"));
     }
 
     @OnMessage
@@ -38,7 +38,7 @@ public class EventEndpoint {
                 "[gatherseat.websocket]: Received from " + session.getId() + ": " + message
         );
 
-        sendMessage(session, "Server received: " + message);
+        sendMessage(session, json("echo", "Server received: " + message));
     }
 
     @OnClose
@@ -61,6 +61,14 @@ public class EventEndpoint {
         );
 
         CLIENTS.remove(session);
+    }
+
+    /** A message the browser's events client understands: {"type": ..., "message": ...}. */
+    private static String json(String type, String message) {
+        com.google.gson.JsonObject object = new com.google.gson.JsonObject();
+        object.addProperty("type", type);
+        object.addProperty("message", message);
+        return object.toString();
     }
 
     private void sendMessage(Session session, String message) {

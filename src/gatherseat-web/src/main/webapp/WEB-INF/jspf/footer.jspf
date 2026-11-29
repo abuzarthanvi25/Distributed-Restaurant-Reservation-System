@@ -1,0 +1,4 @@
+<footer class="site-footer">
+    <p>&copy; 2026 GatherSeat &middot; University of Pisa, Distributed Systems and Middleware Technologies</p>
+</footer>
+<div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>

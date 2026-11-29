@@ -246,15 +246,13 @@ sequenceDiagram
 
 ## Repository structure
 
-> Proposed layout. Adjust to match the actual code.
+> Proposed layout. The `web` and `erlang` paths below match the code today. Other folders are planned.
 
 ```
 gatherseat/
-├── web/                 # Java web layer (Servlets, JSP, static assets)
+├── src/gatherseat-web/  # Java web layer (Servlets, JSP, static assets)
 │   └── src/
-├── erlang/              # Erlang/OTP reservation service
-│   ├── apps/
-│   └── config/
+├── src/erlang/          # Erlang/OTP worker: rebar3 project and Dockerfile (RabbitMQ, MySQL, health)
 ├── db/                  # MySQL schema, migrations, seed data
 ├── messaging/           # RabbitMQ definitions (exchanges, queues, bindings)
 ├── deploy/              # Docker and multi-VM deployment files
@@ -267,33 +265,113 @@ gatherseat/
 
 ## Getting started
 
-> Fill in the exact versions and commands once the stack is fixed.
-
 ### Prerequisites
 
-- JDK and Maven
-- Apache Tomcat
-- Erlang/OTP and rebar3
-- RabbitMQ
-- MySQL
-- Docker and Docker Compose
+- Docker Desktop with Docker Compose (runs MySQL, RabbitMQ and the Erlang worker; Erlang does not need to be installed)
+- JDK 21 or newer (the Maven wrapper `mvnw` is included, no Maven install needed)
+- Apache Tomcat 11 (Jakarta Servlet 6.1), or an IntelliJ Tomcat run configuration
+- Python 3 with the project virtual environment (the RabbitMQ setup script)
 
-### Run locally
+### Run the web app locally
+
+Run these from the repository root. The web app lives in `src/gatherseat-web`.
+
+**1. Start MySQL, RabbitMQ and the Erlang worker**
 
 ```bash
-# 1. Start infrastructure (MySQL, RabbitMQ)
-docker compose up -d
-
-# 2. Initialise the database
-mysql -u <user> -p < db/schema.sql
-
-# 3. Start the Erlang worker(s)
-cd erlang && rebar3 shell
-
-# 4. Build and deploy the Java web layer
-cd web && mvn clean package
-# copy the WAR to Tomcat's webapps/ directory
+[ -f .env ] || cp .env.example .env     # then set the three passwords in .env
+docker compose up -d --build            # the first run builds the Erlang worker image (needs internet)
+docker compose ps                       # mysql, rabbitmq and erlang-worker should be healthy
 ```
+
+**2. Add the password column (existing databases only)**
+
+A fresh MySQL volume already has it. If your volume was created earlier, run this **once**; a second run fails because the column exists:
+
+```bash
+docker compose exec -T mysql sh -c 'mysql -u gatherseat -p"$MYSQL_PASSWORD" gatherseat' \
+  < db/migrations/001_add_password_hash.sql
+```
+
+**3. Create the RabbitMQ exchanges and queues (optional)**
+
+The Erlang worker declares its own exchange and queues when it starts, so this step is only needed to prepare the broker without the worker:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install -r requirements.txt
+set -a; . ./.env; set +a                # loads the passwords into this shell
+python messaging/setup_rabbitmq.py
+```
+
+**4. Check the Erlang worker**
+
+The worker is the `erlang-worker` service from step 1. It receives cancel commands from RabbitMQ, calls MySQL and replies. It is an OTP supervision tree with one consumer per restaurant queue: a crashed consumer is restarted automatically and reconnects to RabbitMQ and MySQL. Structure, restart demo and tests: [`src/erlang/README.md`](src/erlang/README.md).
+
+```bash
+curl http://127.0.0.1:8090/health         # workers, nodes, connections (the web app's /api/health includes this)
+docker compose logs -f erlang-worker     # live log, Ctrl+C leaves the container running
+docker compose stop erlang-worker        # stop it (cancel commands then wait in the queue)
+```
+
+**5. Build and start the web app**
+
+```bash
+cd src/gatherseat-web
+./mvnw clean package                    # produces target/gatherseat-web-1.0-SNAPSHOT.war
+```
+
+Deploy the WAR as the root application (context path `/`), for example `cp target/gatherseat-web-1.0-SNAPSHOT.war $CATALINA_HOME/webapps/ROOT.war`, or use an IntelliJ Tomcat configuration with the artifact `gatherseat-web:war exploded` and context path `/`. Tomcat must start with these environment variables (in IntelliJ: Run configuration, Environment variables):
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `GATHERSEAT_DB_PASSWORD` | yes | | MySQL password for user `gatherseat` (same value as in `.env`) |
+| `GATHERSEAT_AMQP_PASSWORD` | for cancel | | RabbitMQ password for user `gatherseat` |
+| `GATHERSEAT_DB_URL` | no | `jdbc:mysql://127.0.0.1:3307/gatherseat` | JDBC URL |
+| `GATHERSEAT_DB_USER` | no | `gatherseat` | MySQL user |
+| `GATHERSEAT_AMQP_HOST` / `_PORT` / `_USER` | no | `127.0.0.1` / `5672` / `gatherseat` | RabbitMQ connection |
+| `GATHERSEAT_CANCEL_TIMEOUT_MS` | no | `5000` | How long to wait for the worker's reply before reporting an unknown outcome |
+| `GATHERSEAT_ERLANG_HEALTH_URL` | no | `http://127.0.0.1:8090/health` | Where `/api/health` asks the Erlang worker for its status |
+
+Open <http://localhost:8080/>. Check `http://localhost:8080/api/health`: `status` is `UP` when the database and every Erlang worker are ready, `DEGRADED` when the database works but the Erlang side is not fully up (login and My bookings still work, cancel does not), and `DOWN` (HTTP 503) when the database is unreachable. `data.erlang` lists the worker node, the connected nodes and, per restaurant queue, whether its consumer is alive, connected to RabbitMQ and MySQL, and how many commands it handled, how many times it crashed and was restarted (`restarts`), and which process ids died (`crashed_pids`).
+
+**6. Sign in**
+
+Register a new account on the register page (choose Customer or Manager), or use a seeded account. Seeded accounts share the development-only password `GatherSeat#2026`:
+
+| Account | Role |
+|---|---|
+| `customer1@gatherseat.test`, `customer2@gatherseat.test` | Customer |
+| `manager@gatherseat.test` | Manager |
+
+**Optional: demo restaurants.** To replace the catalogue with six dummy restaurants and two weeks of slots, run `db/seed_demo_restaurants.sql`. **It deletes every booking and the old restaurants** (users are kept). The worker must serve restaurant ids 1 to 6, which `compose.yaml` sets (run `docker compose up -d --force-recreate erlang-worker` after changing it). The tests in `tests/` expect the restaurants of `db/sample_data.sql`, so run them on a fresh database, not on a demo one.
+
+```bash
+docker compose exec -T mysql sh -c 'mysql -u gatherseat -p"$MYSQL_PASSWORD" gatherseat' < db/seed_demo_restaurants.sql
+```
+
+**7. See bookings to view and cancel**
+
+Creating bookings from the web UI is not built yet. To get data for the My bookings page, book through the existing procedure (development shortcut only):
+
+```bash
+docker compose exec -T mysql sh -c 'mysql -u gatherseat -p"$MYSQL_PASSWORD" gatherseat \
+  -e "CALL book_table(\"demo-1\", 1, 1, 1, 2)"'      # request id, customer id, restaurant id, slot id, guests
+```
+
+Sign in as `customer1@gatherseat.test`, open **My bookings**, and cancel it. Customers see and cancel only their own bookings; managers get a placeholder dashboard.
+
+**Troubleshooting**
+
+| Symptom | Likely cause |
+|---|---|
+| `/api/health` says the database is unreachable | `GATHERSEAT_DB_PASSWORD` not set for Tomcat, or MySQL is not running |
+| Login says "service temporarily unavailable" | Same as above |
+| Cancel says "temporarily unavailable" | RabbitMQ is down, or `GATHERSEAT_AMQP_PASSWORD` is not set for Tomcat |
+| `/api/health` is `DEGRADED` or cancel says "We could not confirm the cancellation yet" | The Erlang worker is not running or not ready: `docker compose ps`, then `docker compose up -d erlang-worker` and `docker compose logs erlang-worker`. A command sent meanwhile stays queued and runs when the worker is back |
+| Migration fails with "Duplicate column name" | It was already applied, nothing to do |
+
+More detail: [`documentation/INFRASTRUCTURE.md`](documentation/INFRASTRUCTURE.md) (Docker, MySQL, RabbitMQ), [`documentation/context/UI_UX_DECISIONS.md`](documentation/context/UI_UX_DECISIONS.md) (web UI choices), [`documentation/context/OUT_OF_SCOPE.md`](documentation/context/OUT_OF_SCOPE.md) (what was deliberately left out), [`documentation/context/context.md`](documentation/context/context.md) (project context).
 
 ### Run the demonstrations
 
