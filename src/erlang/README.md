@@ -63,7 +63,7 @@ gatherseat_worker (rest_for_one)
   consumers are untouched (up to 10 restarts in 10 seconds, then the supervisor escalates).
 - A consumer whose RabbitMQ channel or MySQL connection dies stays alive and reconnects after 2 s.
 - If a consumer dies after the database commit but before the ack, RabbitMQ redelivers the message and the
-  procedure answers `ALREADY_CANCELLED`, so the effect is never repeated.
+  procedure returns the stored booking result or `ALREADY_CANCELLED`.
 
 Every crash is recorded by `gw_restart_log`, which monitors each consumer (a killed process cannot record its
 own death). `GET /health` shows, per restaurant, `restarts`, `last_restart_at` and `crashed_pids`: the last 20
@@ -107,6 +107,39 @@ docker build --target test src/erlang
 ```
 
 or locally with Erlang/OTP 27 or newer and rebar3: `cd src/erlang && rebar3 eunit`.
+
+### Test a crash after a booking commits
+
+Use a dedicated local database with the schema, procedures, and sample data loaded.
+Start MySQL and RabbitMQ with `docker compose up -d mysql rabbitmq`. This
+test starts its own Erlang worker, so run it on a stack without another
+worker consuming the same queues.
+
+Export `GATHERSEAT_DB_PASSWORD` and `GATHERSEAT_AMQP_PASSWORD` using the
+values in your local `.env`. From the repository root on Windows PowerShell:
+
+```powershell
+$env:GATHERSEAT_RUN_CRASH_TEST = "1"
+$env:GATHERSEAT_RESTAURANT_IDS = "2"
+$env:GATHERSEAT_HEALTH_PORT = "0"
+cd src/erlang
+rebar3 eunit --module=gw_crash_recovery_tests
+```
+
+On Bash, run from the repository root:
+
+```bash
+cd src/erlang
+GATHERSEAT_RUN_CRASH_TEST=1 GATHERSEAT_RESTAURANT_IDS=2 GATHERSEAT_HEALTH_PORT=0 \
+  rebar3 eunit --module=gw_crash_recovery_tests
+```
+
+The test publishes one booking, pauses the consumer after MySQL commits,
+and checks that the reply queue is still empty. It kills that consumer and
+checks that RabbitMQ redelivers to a different PID. The replacement returns
+the same reservation ID and MySQL still has one booking and one allocation.
+A supervisor report with reason `killed` is expected. The test removes its
+own fixture records.
 
 ## Developing
 
