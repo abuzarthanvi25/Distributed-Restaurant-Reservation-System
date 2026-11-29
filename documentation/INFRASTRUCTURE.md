@@ -1,58 +1,117 @@
-# GatherSeat â€” Infrastructure Guide
+# GatherSeat — Infrastructure & Docker Guide
 
-**Infrastructure branch:** `haroon/rabbitmq-sql`
+**Branch:** `haroon/full-docker-integration`
 **Owner:** Haroon
-**Last verified:** 26 November 2026
+**Last verified:** 29 November 2026
+
+
+---
+
+## Quick Start — Run GatherSeat with Docker
+
+**Prerequisites:** Docker Desktop installed and running, with Docker Compose v2.
+
+From the project root, create `.env` from `.env.example` and configure the required MySQL and RabbitMQ passwords (see Section 3.1).
+
+```bash
+# First-time build and startup
+docker compose up -d --build
+
+# Confirm all four containers are healthy
+docker compose ps
+
+# Open the website: http://localhost:8080/
+
+# Stop without deleting data
+docker compose stop
+
+# Start stopped services again
+docker compose start
+
+# View recent logs
+docker compose logs --tail 60
+```
+
+**Important:** These commands use the default ports. If they are occupied, follow Section 4.2 for an isolated Docker project with alternate ports. Do not use `docker compose down -v` if you want to keep database records.
+
+For detailed Windows/macOS instructions, troubleshooting and IntelliJ development, continue reading below.
+
+---
 
 ## 1. Architecture
 
 ```text
-Java web app (Abuzar) â†’ RabbitMQ â†’ Erlang worker (Mohammad) â†’ MySQL (Haroon)
+Browser ──HTTP──▶ Java / Tomcat 11 (gatherseat-web :8080)
+                     │                        │
+            read-only│SQL                     │AMQP commands (topic)
+                     ▼                        ▼
+                MySQL 8.4 (:3306) ◀─── Erlang/OTP 29 (erlang-worker :8090)
+                                        ▲
+                                        └── RabbitMQ 4.4 (:5672)
 ```
 
-Java handles login, the customer/manager interface, availability and booking requests. RabbitMQ routes restaurant commands; Erlang processes them through MySQL procedures and returns results. Haroon maintains the database, messaging topology and Docker configuration. End-to-end integration is ongoing.
+- **Java (`gatherseat-web`):** Serves JSP/JS frontend, handles BCrypt session authentication (`CUSTOMER` / `MANAGER`), CSRF protection, read-only MySQL queries (restaurants, availability, My Bookings), health aggregation (`/api/health`), and RabbitMQ RPC command publishing (`amq.rabbitmq.reply-to`).
+- **RabbitMQ (`rabbitmq`):** Routes restaurant commands on topic exchange `gatherseat.commands.v1` using routing key `restaurant.<restaurant_id>`.
+- **Erlang (`erlang-worker`):** OTP 29 release (`gatherseat_worker`) supervising one `gw_consumer` per restaurant ID (`GATHERSEAT_RESTAURANT_IDS`), executing MySQL stored procedures (`book_table`, `cancel_booking`), replying to `reply_to`, and serving `GET /health` on port `8090`.
+- **MySQL (`mysql`):** Authoritative InnoDB state, enforcing table/slot uniqueness (`uq_table_slot`), single-active-booking-per-member-per-slot (`uq_member_slot_active`), and request-ID idempotency (`command_result`).
 
-## 2. Infrastructure files
+> **Current scope note:** Ordinary bookings, cancellations, login/registration, availability search, and My Bookings are implemented and containerized. On the WebSocket layer, `EventEndpoint` (`/ws/events`), `GSEvents` (`gs-events.js`), and `GSEvents.connect()` on the restaurants page are implemented, but `EventEndpoint.broadcast(...)` is not yet wired to a RabbitMQ event consumer, there is no `gatherseat.events.v1` outbox publisher in Erlang or outbox table in MySQL, and `my-bookings.js` does not subscribe to live events. Group bookings, waiting lists, and manager dashboard tools (`staff/home.jsp`) are not yet implemented.
+
+---
+
+## 2. Infrastructure Files
 
 ```text
-compose.yaml
-.env.example
-requirements.txt
+.env.example                     # Password template (copy to .env)
+.gitattributes                   # Forces LF line endings on src/erlang/config/vm.args
+compose.yaml                     # 4-service stack: mysql, rabbitmq, erlang-worker, gatherseat-web
+requirements.txt                 # Python packages for tests and optional RabbitMQ helper
 db/
-  gatherseat_schema.sql
-  booking_commands.sql
-  sample_data.sql
+  gatherseat_schema.sql          # 8 tables + uniqueness and check constraints
+  booking_commands.sql           # Stored procedures: book_table, cancel_booking
+  sample_data.sql                # Default seed data (users, 2 restaurants, 5 tables, 14-day slots)
+  seed_demo_restaurants.sql      # Optional destructive 6-restaurant demo catalogue (IDs 1–6)
+  migrations/                    # Incremental SQL scripts for pre-existing volumes only
 messaging/
-  contract.json
-  setup_rabbitmq.py
+  contract.json                  # Command and reply JSON contract
+  setup_rabbitmq.py              # Optional helper to pre-declare exchanges and queues 1–2
+src/erlang/
+  Dockerfile                     # Multi-stage OTP 29 build + Debian runtime
+  config/vm.args                 # Erlang VM flags (must stay LF)
+src/gatherseat-web/
+  Dockerfile                     # Multi-stage Maven (Java 21) build + Tomcat 11 runtime
+  .dockerignore
 tests/
-  test_concurrent_booking.py
-  test_rabbitmq_routing.py
-documentation/
-  INFRASTRUCTURE.md
+  test_booking_rules.py          # MySQL stored procedure & concurrency suite
+  test_concurrent_booking.py     # 2-thread race test (requires manual slot 101)
+  test_rabbitmq_routing.py       # Broker routing test (requires no active consumers)
 ```
 
-Everyone is already working in the GatherSeat project. Run commands from the existing project root. **Docker Desktop with Docker Compose is required; standalone MySQL Server and RabbitMQ Server are not.** Python 3 is used for the supplied RabbitMQ setup and tests. Continue using the existing Java and Erlang toolchains.
+---
 
-## 3. Passwords and Docker
+## 3. First-Time Docker Setup (Windows & macOS)
 
-If `.env` does not already exist, copy `.env.example` and enter local passwords. **Do not overwrite a working `.env` or commit passwords.**
+Only **Docker Desktop** (with Docker Compose v2) is required to run the full stack. Standalone MySQL, RabbitMQ, Java/Maven, and Erlang installations are not needed.
 
-**Windows PowerShell:**
+### 3.1 Create `.env`
+
+From the repository root, create `.env` if it does not already exist and set distinct local passwords. **Never overwrite an existing `.env` or commit `.env` to Git.**
+
+**Windows (PowerShell):**
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-**macOS Terminal (Abuzar):**
+**macOS (Terminal):**
 
 ```bash
 [ -f .env ] || cp .env.example .env
 open -e .env
 ```
 
-Required settings:
+Required variables in `.env`:
 
 ```dotenv
 GATHERSEAT_DB_PASSWORD=your_mysql_application_password
@@ -60,142 +119,221 @@ GATHERSEAT_DB_ROOT_PASSWORD=your_mysql_root_password
 GATHERSEAT_AMQP_PASSWORD=your_rabbitmq_password
 ```
 
-With Docker Desktop running, use this on either system **if the ports are available and this project is not already running**:
+### 3.2 Build, Start, Stop, Restart, and Logs
+
+Run all commands from the repository root:
 
 ```bash
-docker compose up -d
+# Build images and start all 4 services in the background
+docker compose up -d --build
+
+# Check container status and health
 docker compose ps
+
+# Follow logs (all services, or specific services)
+docker compose logs -f
+docker compose logs --tail 60 mysql rabbitmq erlang-worker gatherseat-web
+
+# Stop running containers without deleting them or their volumes
+docker compose stop
+
+# Start already-created, stopped containers
+docker compose start
+
+# Restart existing running containers
+docker compose restart
+
+# Stop and remove containers + network (keeps named volumes mysql_data and rabbitmq_data)
+docker compose down
 ```
 
-MySQL is exposed on `3307`; RabbitMQ AMQP on `5672`; its management dashboard on `http://localhost:15672`. On a **fresh MySQL volume**, Compose runs the SQL schema, procedures and seed scripts automatically. It does not rerun these scripts for a populated volume. Changing passwords in `.env` does not reset existing container accounts.
+---
 
-**Do not run `docker compose down -v` on data you want to keep.** Haroon's currently running original containers were created separately from Compose; do not start a conflicting stack on their ports.
+## 4. Ports, Connections, and Isolated Testing
 
-## 4. Connections
+### 4.1 Default Ports
 
-| Service | Application on Windows/macOS host | Application in same Compose network |
-|---|---|---|
-| MySQL | `127.0.0.1:3307` | `mysql:3306` |
-| RabbitMQ | `127.0.0.1:5672` | `rabbitmq:5672` |
-| RabbitMQ management | `http://localhost:15672` | `http://rabbitmq:15672` |
+| Service | Host Address (Windows / macOS) | Compose Internal Address | Override Env Var |
+|---|---|---|---|
+| `mysql` | `127.0.0.1:3307` | `mysql:3306` | `GATHERSEAT_MYSQL_HOST_PORT` |
+| `rabbitmq` (AMQP) | `127.0.0.1:5672` | `rabbitmq:5672` | `GATHERSEAT_AMQP_HOST_PORT` |
+| `rabbitmq` (Management UI) | `http://localhost:15672` | `http://rabbitmq:15672` | `GATHERSEAT_AMQP_MGMT_HOST_PORT` |
+| `erlang-worker` (`/health`) | `http://localhost:8090/health` | `http://erlang-worker:8090/health` | `GATHERSEAT_HEALTH_HOST_PORT` |
+| `gatherseat-web` (Tomcat 11) | `http://localhost:8080/` | `gatherseat-web:8080` | `GATHERSEAT_WEB_HOST_PORT` |
 
-- MySQL database and application username: `gatherseat`; application password: `GATHERSEAT_DB_PASSWORD`.
-- RabbitMQ username: use the value configured in `compose.yaml`; password: `GATHERSEAT_AMQP_PASSWORD`.
-- Docker service names resolve only inside their Compose network.
+### 4.2 Isolated Testing with Alternate Host Ports
 
-## 5. RabbitMQ setup
+If standalone containers (such as `gatherseat-mysql` or `gatherseat-rabbitmq`) or another stack already occupy the default ports, run Compose under a separate project name (`-p`) with non-conflicting host port overrides. Compose automatically creates separate volumes and a separate network for that project:
 
-Docker starts the broker, but the project-specific exchanges, queues and bindings are created with the setup script.
-
-**Windows PowerShell:**
+**Windows (PowerShell):**
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python .\messaging\setup_rabbitmq.py
+$env:GATHERSEAT_MYSQL_HOST_PORT = "3308"
+$env:GATHERSEAT_AMQP_HOST_PORT = "5673"
+$env:GATHERSEAT_AMQP_MGMT_HOST_PORT = "15673"
+$env:GATHERSEAT_HEALTH_HOST_PORT = "8091"
+$env:GATHERSEAT_WEB_HOST_PORT = "8081"
+docker compose -p gatherseat-it up -d --build
 ```
 
-**macOS Terminal:**
+**macOS / bash:**
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python messaging/setup_rabbitmq.py
+GATHERSEAT_MYSQL_HOST_PORT=3308 \
+GATHERSEAT_AMQP_HOST_PORT=5673 \
+GATHERSEAT_AMQP_MGMT_HOST_PORT=15673 \
+GATHERSEAT_HEALTH_HOST_PORT=8091 \
+GATHERSEAT_WEB_HOST_PORT=8081 \
+docker compose -p gatherseat-it up -d --build
 ```
 
-Enter the RabbitMQ password when prompted, unless it is already set in the shell environment. The Python script does not automatically inherit `.env` variables merely because Docker Compose reads that file.
+Manage the isolated `gatherseat-it` project using `-p gatherseat-it` (without `-v` when preserving data):
 
-| Exchange | Queue | Routing key |
-|---|---|---|
-| `gatherseat.commands.v1` | `gatherseat.restaurant.1` (Pisa) | `restaurant.1` |
-| `gatherseat.commands.v1` | `gatherseat.restaurant.2` (London) | `restaurant.2` |
+```bash
+docker compose -p gatherseat-it ps
+docker compose -p gatherseat-it logs --tail 60 mysql rabbitmq erlang-worker gatherseat-web
+docker compose -p gatherseat-it stop
+docker compose -p gatherseat-it start
+docker compose -p gatherseat-it down
+```
 
-Both command queues are durable. `gatherseat.commands.v1` and `gatherseat.events.v1` are durable topic exchanges. Publishing/consuming application events has not yet been integrated.
+---
 
-## 6. MySQL procedures
+## 5. Database Persistence and Volume Safety
 
-The database creates eight tables: `app_user`, `restaurant`, `dining_table`, `dining_slot`, `restaurant_slot`, `reservation`, `table_allocation` and `command_result`.
+- Named volumes `mysql_data` and `rabbitmq_data` persist across `docker compose stop`, `docker compose restart`, and `docker compose down`.
+- **Never run `docker compose down -v` on data you want to keep.** The `-v` flag permanently deletes `mysql_data` and `rabbitmq_data`.
+- MySQL's `/docker-entrypoint-initdb.d/` scripts (`01_schema.sql`, `02_commands.sql`, `03_seed.sql`) run **only once** when `mysql_data` is created empty. Updating `.sql` files or changing `.env` passwords does not modify an already-initialized volume.
 
-Fresh seed data contains three users, two restaurants (Pisa `1`, London `2`), three dining tables, two dining slots and three restaurant-slot associations.
+---
+
+## 6. Verifying `/api/health`
+
+Once `docker compose ps` shows all four services as `healthy`:
+
+- Open `http://localhost:8080/api/health` in a browser, or run:
+
+```bash
+curl -s http://localhost:8080/api/health
+```
+
+Expected response (`HTTP 200`):
+- `data.status`: `"UP"`
+- `data.database.up`: `true`
+- `data.erlang.reachable`: `true`
+- `data.erlang.status`: `"UP"` (with per-restaurant consumer details for `1..6`)
+
+Other states:
+- `DEGRADED` (`HTTP 200`): MySQL is up, but `erlang-worker` is unreachable or not all consumers are connected.
+- `DOWN` (`HTTP 503`): MySQL is unreachable.
+
+---
+
+## 7. Erlang `vm.args` Line-Ending Protection (CRLF vs LF)
+
+On Windows, Git's `core.autocrlf` setting can check out `src/erlang/config/vm.args` with CRLF (`\r\n`) line endings. Inside the Linux container, `relx` / `erl` fails to parse `vm.args` with trailing `\r`, causing `erlang-worker` to crash on startup.
+
+This is fixed and protected in two ways:
+1. `src/erlang/config/vm.args` uses LF (`\n`) line endings.
+2. `.gitattributes` enforces `src/erlang/config/vm.args text eol=lf` so Windows checkouts preserve LF.
+
+If you ever see `erlang-worker` failing to boot after editing `vm.args`, verify it has LF line endings and rebuild with `docker compose up -d --build erlang-worker`.
+
+---
+
+## 8. Local IntelliJ / Tomcat Development (Abuzar)
+
+You can run `gatherseat-web` directly from IntelliJ / local Tomcat while Docker provides the backing services:
+
+1. Start only the backing services:
+   ```bash
+   docker compose up -d mysql rabbitmq erlang-worker
+   ```
+2. In IntelliJ's Tomcat Run Configuration, set the two required environment variables:
+   - `GATHERSEAT_DB_PASSWORD=<value from .env>`
+   - `GATHERSEAT_AMQP_PASSWORD=<value from .env>`
+3. Leave the optional connection overrides unset — Java defaults to:
+   - `GATHERSEAT_DB_URL`: `jdbc:mysql://127.0.0.1:3307/gatherseat` (`Database.java`)
+   - `GATHERSEAT_DB_USER`: `gatherseat` (`Database.java`)
+   - `GATHERSEAT_AMQP_HOST`: `127.0.0.1` (`CommandPublisher.java`)
+   - `GATHERSEAT_AMQP_PORT`: `5672` (`CommandPublisher.java`)
+   - `GATHERSEAT_AMQP_USER`: `gatherseat` (`CommandPublisher.java`)
+   - `GATHERSEAT_ERLANG_HEALTH_URL`: `http://127.0.0.1:8090/health` (`ErlangHealthClient.java`)
+
+---
+
+## 9. RabbitMQ Setup (`messaging/setup_rabbitmq.py`)
+
+**`messaging/setup_rabbitmq.py` is not required for normal Docker Compose operation.**
+
+When `erlang-worker` starts, `gw_consumer.erl` automatically declares:
+- Topic exchange `gatherseat.commands.v1` (`durable = true`)
+- Durable queue `gatherseat.restaurant.<id>` for every ID in `GATHERSEAT_RESTAURANT_IDS` (`1,2,3,4,5,6` in `compose.yaml`)
+- Binding `restaurant.<id>` from `gatherseat.commands.v1` to `gatherseat.restaurant.<id>`
+
+`messaging/setup_rabbitmq.py` is only needed as an optional standalone helper if you want to pre-declare queues `1` and `2` (or `gatherseat.events.v1`) when `erlang-worker` is not running—for example, before running `tests/test_rabbitmq_routing.py`.
+
+---
+
+## 10. Database Schema, Authentication, and Booking Procedures
+
+### 10.1 Schema and Seed Data
+
+- **`db/gatherseat_schema.sql`** creates 8 InnoDB tables:
+  `app_user` (includes `password_hash` and `role`), `restaurant`, `dining_table`, `dining_slot`, `restaurant_slot`, `reservation` (includes generated `active_flag` and `uq_member_slot_active`), `table_allocation` (`uq_table_slot`), and `command_result`.
+- **`db/sample_data.sql`** seeds:
+  - 3 users (`customer1@gatherseat.test`, `customer2@gatherseat.test`, `manager@gatherseat.test`; BCrypt cost 12)
+  - 2 restaurants (`1` GatherSeat Pisa, `2` GatherSeat London)
+  - 5 dining tables (Pisa: capacities `2, 4, 6, 2`; London: capacity `4`)
+  - 2 fixed slots (`2026-12-01`) plus 14 days of lunch (`12:00–14:00`) and dinner (`19:00–21:00`, `21:00–23:00`) slots across both restaurants.
+- **`db/seed_demo_restaurants.sql`** (optional, **not** part of Compose init): destructively replaces bookings and the catalogue with 6 demo restaurants (IDs `1–6`) and 14 days of slots. Do not run it if you plan to run `tests/test_booking_rules.py`, which checks for `sample_data.sql`'s Pisa capacities `[2, 2, 4, 6]`.
+- **`db/migrations/` (`001`, `002`, `003`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
+
+### 10.2 Authentication and Roles
+
+- `AuthService` hashes and verifies passwords with BCrypt (cost 12) against `app_user.password_hash`.
+- `LoginServlet` (`POST /login`) and `RegisterServlet` (`POST /register`) establish the server-side `HttpSession` and rotate the session ID and CSRF token.
+- `AuthFilter` (`AccessPolicy`) enforces `CUSTOMER` access for `/restaurants.jsp`, `/my-bookings.jsp`, `/api/restaurants`, `/api/availability`, `/api/my-bookings`, `/api/bookings*`, and `MANAGER` access for `/staff/*` and `/api/staff/*`. `CsrfFilter` validates `X-CSRF-Token` / `csrf` on all non-GET requests.
+
+### 10.3 Stored Procedures (`db/booking_commands.sql`)
 
 ```sql
-CALL book_table(request_id, customer_id, restaurant_id, slot_id, guests);
-CALL cancel_booking(reservation_id, customer_id);
+CALL book_table(p_request_id, p_customer_id, p_restaurant_id, p_slot_id, p_guests);
+CALL cancel_booking(p_reservation_id, p_customer_id);
 ```
 
-Booking is transactional; a unique table/slot constraint prevents double allocation. Repeating an already successful booking with the same request ID and arguments returns its earlier result. Cancellation checks the customer's ownership and releases the allocation. During simultaneous booking, MySQL can return duplicate-key error `1062`; the worker must turn this into a user-facing conflict result. Cancellation request-ID deduplication is not yet implemented.
+- **`book_table`**: Locks `app_user` (`role = 'CUSTOMER'`), `command_result`, and `restaurant_slot` in fixed order; enforces future offered slot, one active booking per member per slot across all restaurants, and smallest-fitting free table selection; returns JSON (`CONFIRMED`, `NO_TABLE`, `MEMBER_SLOT_CONFLICT`, or `SLOT_UNAVAILABLE`). Replaying an identical `request_id` returns the stored JSON result; reusing a `request_id` with different parameters signals `SQLSTATE 45000`. Business refusals roll back cleanly without writing `command_result`.
+- **`cancel_booking`**: Locks the `reservation` row matching `(p_reservation_id, p_customer_id)`, sets `status = 'CANCELLED'`, removes the `table_allocation` row, and returns `'CANCELLED'` or `'ALREADY_CANCELLED'` (or signals `45000` if not found / not owned). Note: `cancel_booking` does not write to `command_result`; idempotency on retry relies on `'ALREADY_CANCELLED'`.
 
-For a Compose-managed database:
+---
 
-```bash
-docker compose exec mysql mysql -u gatherseat -p gatherseat
-```
+## 11. Verified Status — 29 November 2026
 
-## 7. Abuzar â€” Java integration (macOS)
+Verified on Windows (`haroon/full-docker-integration`):
+- **MySQL 8.4** container healthy with initialized schema, procedures, and seed data.
+- **RabbitMQ 4.4** container healthy; `erlang-worker` automatically declared `gatherseat.commands.v1` and queues `gatherseat.restaurant.1..6`.
+- **Erlang/OTP 29** worker (`erlang-worker`) healthy on port `8090`.
+- **Java / Tomcat 11** (`gatherseat-web`) healthy on port `8080`.
+- `GET /api/health` returned `status: "UP"`, `database.up: true`, `erlang.reachable: true`.
+- Customer login, restaurant listing, and reservation display verified end-to-end.
+- Full stack stopped and restarted cleanly with all four services returning to `healthy`.
 
-- Use Docker Desktop and macOS instructions above; no separate MySQL/RabbitMQ server installation is needed.
-- For a locally running Java app, use JDBC URL `jdbc:mysql://127.0.0.1:3307/gatherseat` with user `gatherseat` and the configured password.
-- Read restaurants, availability and My Bookings with parameterized queries. Use the logged-in customer's **server-side session** for identity and ownership checks.
-- Publish booking/cancel commands to `gatherseat.commands.v1` with routing key `restaurant.<restaurant_id>`; coordinate `reply_to`, correlation IDs and responses with Mohammad.
-- Booking/cancel writes should flow through Erlang rather than Java independently calling the same procedures.
-- Coordinate the login data model: the current `app_user` schema is not a complete password-authentication implementation.
+Not yet verified in this run:
+- macOS full-stack Docker run.
+- Live booking creation and cancellation mutations through the browser UI.
+- WebSocket connection and messaging in the containerized stack (no RabbitMQ outbox/event bridge is wired yet).
+- `tests/test_booking_rules.py`, `tests/test_concurrent_booking.py`, and `gw_crash_recovery_tests` against the 4-service Compose stack.
+- Group bookings, waiting lists, and manager dashboard tools (not yet implemented).
 
-## 8. Mohammad â€” Erlang integration
+---
 
-- Connect to RabbitMQ at `127.0.0.1:5672` on the host or `rabbitmq:5672` from the Compose network.
-- Consume from `gatherseat.restaurant.<restaurant_id>` and follow the proposed `messaging/contract.json` after agreement with Abuzar.
-- Connect to MySQL at `127.0.0.1:3307` on the host or `mysql:3306` in Compose. Call `book_table` / `cancel_booking` with the authenticated customer ID.
-- Return the matching request ID and agreed correlation metadata; convert conflicts (including MySQL `1062`) to explicit rejection responses.
-- Implement reliable acknowledgments, redelivery and crash-after-commit retry handling. The cancellation message contract and request/reply details still need team agreement.
+## 12. Troubleshooting
 
-## 9. Testing
-
-**Docker status (Compose-managed services):**
-
-```bash
-docker compose ps
-docker compose logs --tail 60 mysql
-docker compose logs --tail 60 rabbitmq
-```
-
-**RabbitMQ topology:**
-
-```bash
-docker compose exec rabbitmq rabbitmqctl list_exchanges name type durable
-docker compose exec rabbitmq rabbitmqctl list_queues name durable messages consumers
-```
-
-**Local Python tests:**
-
-```bash
-python tests/test_rabbitmq_routing.py
-python tests/test_concurrent_booking.py
-```
-
-On macOS, use `python3` if `python` is unavailable. The routing test publishes and consumes messages; run it without active application consumers or pending commands. The concurrency test writes real reservations and requires a prepared, unallocated test slot. **The current test script is not fully self-contained for a fresh database; prepare its test data before running it.** Neither test should be used against data that must remain unchanged.
-
-## 10. Verified status â€” 26 November 2026
-
-- Original local MySQL: schema, booking, cancellation, ownership, successful-booking idempotency, availability rejection and concurrent allocation protection tested.
-- Original RabbitMQ: exchanges, queues and Pisa/London routing tested.
-- **Fresh isolated Docker Compose deployment:** MySQL and RabbitMQ became healthy; MySQL created all eight tables, both procedures and the expected sample data automatically.
-- Fresh database booking succeeded; repeating the identical request returned the same reservation, leaving one reservation and one table allocation.
-- Temporary verification containers, volumes and network were removed afterward. Original MySQL and RabbitMQ containers remained running.
-
-**Still pending:** separate fresh-instance RabbitMQ routing verification and complete Java â†’ RabbitMQ â†’ Erlang â†’ MySQL â†’ Java testing, including worker failure/retry handling. This is the verified infrastructure baseline for integration, not a fully finished application.
-
-## 11. Common issues
-
-| Issue | Resolution |
-|---|---|
-| Docker not running | Start Docker Desktop and retry `docker compose ps` |
-| Port conflict | Check existing containers; do not remove working containers or data |
-| MySQL authentication error | Use the application credentials established when the database volume was initialized |
-| RabbitMQ `403` / `ACCESS_REFUSED` | Verify RabbitMQ username/password, not MySQL credentials |
-| Missing RabbitMQ queue | Run `messaging/setup_rabbitmq.py` against the intended broker |
-| Missing Python package | Activate `.venv` and install `requirements.txt` |
-| Changed SQL not showing up | Initialization scripts run only for new volumes; existing databases need migrations |
-
-Keep `.env` private, preserve existing volumes and coordinate the message contract before integrated testing.
+| Symptom | Cause | Resolution |
+|---|---|---|
+| `erlang-worker` exits or stays unhealthy | CRLF in `src/erlang/config/vm.args`, or MySQL/RabbitMQ credentials mismatch | Verify `vm.args` uses LF (`.gitattributes` enforces `eol=lf`), inspect `docker compose logs --tail 60 erlang-worker`, and rebuild `docker compose up -d --build erlang-worker`. |
+| `mysql` or `gatherseat-web` fails auth | `.env` password changed after `mysql_data` was already initialized | Restore the original password in `.env` used when `mysql_data` was created, or use a separate Compose project (`-p`) for a fresh volume. |
+| Port already allocated (`3307`, `5672`, `15672`, `8090`, `8080`) | Standalone containers (`gatherseat-mysql`, `gatherseat-rabbitmq`) or local Tomcat running | Do **not** delete existing containers/volumes. Use `-p <project>` with `GATHERSEAT_*_HOST_PORT` overrides (Section 4.2), or stop local Tomcat when running `gatherseat-web` in Docker. |
+| Missing tables or seed data | Volume was initialized earlier without current schema/seed, or `seed_demo_restaurants.sql` replaced data | Inspect tables with `docker compose exec mysql mysql -u gatherseat -p gatherseat -e "SHOW TABLES;"`. Apply only needed migrations on old volumes, or start a fresh isolated `-p` project. |
+| `gatherseat-web` unhealthy (`/api/health` returns 503) | MySQL is down or unreachable from `gatherseat-web` | Check `docker compose ps` and `docker compose logs --tail 60 mysql gatherseat-web`. |
+| `tests/test_rabbitmq_routing.py` fails with non-empty queue | `erlang-worker` is running and consuming from `gatherseat.restaurant.1..2` | Stop `erlang-worker` before running the standalone routing test, then start it again afterward. |

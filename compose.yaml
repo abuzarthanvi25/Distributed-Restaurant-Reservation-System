@@ -8,7 +8,7 @@ services:
       MYSQL_PASSWORD: ${GATHERSEAT_DB_PASSWORD:?Set database password}
       MYSQL_ROOT_PASSWORD: ${GATHERSEAT_DB_ROOT_PASSWORD:?Set root password}
     ports:
-      - "127.0.0.1:3307:3306"
+      - "127.0.0.1:${GATHERSEAT_MYSQL_HOST_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./db/gatherseat_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
@@ -26,8 +26,8 @@ services:
       RABBITMQ_DEFAULT_USER: gatherseat
       RABBITMQ_DEFAULT_PASS: ${GATHERSEAT_AMQP_PASSWORD:?Set RabbitMQ password}
     ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:${GATHERSEAT_AMQP_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${GATHERSEAT_AMQP_MGMT_HOST_PORT:-15672}:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -50,7 +50,7 @@ services:
       GATHERSEAT_RESTAURANT_IDS: "1,2,3,4,5,6"
       GATHERSEAT_HEALTH_PORT: "8090"
     ports:
-      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:${GATHERSEAT_HEALTH_HOST_PORT:-8090}:8090"
     depends_on:
       mysql:
         condition: service_healthy
@@ -63,6 +63,35 @@ services:
       timeout: 10s
       retries: 5
       start_period: 20s
+
+  gatherseat-web:
+    build:
+      context: ./src/gatherseat-web
+    environment:
+      GATHERSEAT_DB_URL: jdbc:mysql://mysql:3306/gatherseat
+      GATHERSEAT_DB_USER: gatherseat
+      GATHERSEAT_DB_PASSWORD: ${GATHERSEAT_DB_PASSWORD:?Set database password}
+      GATHERSEAT_AMQP_HOST: rabbitmq
+      GATHERSEAT_AMQP_PORT: "5672"
+      GATHERSEAT_AMQP_USER: gatherseat
+      GATHERSEAT_AMQP_PASSWORD: ${GATHERSEAT_AMQP_PASSWORD:?Set RabbitMQ password}
+      GATHERSEAT_ERLANG_HEALTH_URL: http://erlang-worker:8090/health
+    ports:
+      - "127.0.0.1:${GATHERSEAT_WEB_HOST_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      erlang-worker:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
 
 volumes:
   mysql_data:
