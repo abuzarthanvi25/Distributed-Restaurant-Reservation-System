@@ -293,16 +293,9 @@ docker compose exec -T mysql sh -c 'mysql -u gatherseat -p"$MYSQL_PASSWORD" gath
   < db/migrations/001_add_password_hash.sql
 ```
 
-**2b. Add the group booking tables and notifications (existing databases only)**
+**2b. Group booking tables and notifications (existing databases)**
 
-A fresh MySQL volume already has the group tables and the notification table. On an older volume, run these **once**, in this order, as the MySQL root user, from the repository root:
-
-```bash
-for f in db/migrations/004_group_booking.sql db/migrations/005_notifications.sql db/booking_commands.sql; do
-  docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < "$f"
-done
-docker compose up -d --build            # rebuild the worker and the web app
-```
+`db/gatherseat_schema.sql` creates the group tables and the `notification` table, and `db/booking_commands.sql` holds the procedures that write notifications. There is no separate migration for them: on an older volume, recreate it (`docker compose down -v`, then `up`), or apply the new tables from the schema file by hand and re-run `booking_commands.sql` as the MySQL root user from the repository root.
 
 **3. Create the RabbitMQ exchanges and queues (optional)**
 

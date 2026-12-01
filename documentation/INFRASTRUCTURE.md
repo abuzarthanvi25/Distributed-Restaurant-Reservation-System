@@ -288,8 +288,8 @@ When `erlang-worker` starts, `gw_consumer.erl` automatically declares:
   - 2 fixed slots (`2026-12-01`) plus 14 days of lunch (`12:00–14:00`) and dinner (`19:00–21:00`, `21:00–23:00`) slots across both restaurants.
 - **`db/seed_demo_restaurants.sql`** (optional, **not** part of Compose init): destructively replaces bookings and the catalogue with 6 demo restaurants (IDs `1–6`) and 14 days of slots. Do not run it if you plan to run `tests/test_booking_rules.py`, which checks for `sample_data.sql`'s Pisa capacities `[2, 2, 4, 6]`.
 - **`db/migrations/` (`001` to `005`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
-- **Group booking data model (`004_group_booking.sql`)**: only the tables (`group_booking`, `group_member`, `table_allocation.group_id`). No stored procedures or worker code write them yet (see `OUT_OF_SCOPE.md` G0).
-- **Notifications (`005_notifications.sql`)**: the `notification` table. On an old volume run it, then `booking_commands.sql` again as the MySQL root user (it drops and recreates its procedures, so running it again is safe). The migration header has the commands.
+- **Group booking data model (in `gatherseat_schema.sql`)**: only the tables (`group_booking`, `group_member`, `table_allocation.group_id`). No stored procedures or worker code write them yet (see `OUT_OF_SCOPE.md` G0).
+- **Notifications**: the `notification` table is in `gatherseat_schema.sql`. On an old volume, recreate it or add the table by hand, then run `booking_commands.sql` again as the MySQL root user (it drops and recreates its procedures, so running it again is safe).
 
 ### 10.2 Authentication and Roles
 

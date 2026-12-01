@@ -38,13 +38,13 @@ GatherSeat is a distributed restaurant reservation system. It supports ordinary 
 - `confirm_group` and `expire_group` both decide under the `group_booking` row lock, so a confirmation racing with expiry has one outcome. A confirmation after the deadline expires the group itself. Repeating a confirmation (even with a new request id) returns the same reservation.
 - Expiry is not a command. `gw_expiry` in the Erlang worker lists pending groups past their deadline (`list_expired_groups`) every few seconds and calls `expire_group` for each, so deadlines survive a worker restart.
 - Cancelling a confirmed group's reservation (`cancel_booking`) also cancels the group and frees its members.
-- Commands: `group_create`, `group_respond`, `group_confirm`, `group_cancel` (see `messaging/contract.json`). Tables: `group_booking`, `group_member`. Schema change for old volumes: `db/migrations/004_group_booking.sql`.
+- Commands: `group_create`, `group_respond`, `group_confirm`, `group_cancel` (see `messaging/contract.json`). Tables: `group_booking`, `group_member`.
 
 **Notifications (as built)**
 - `book_table` and `cancel_booking` insert a row in `notification` in the same transaction as the change they announce, so a notification exists exactly when the change committed. Refusals (rolled back) and replays of a stored result add none. The web app only lists them and marks them read (`/api/notifications`).
 - Who is told: the customer, on `BOOKING_CONFIRMED` and `BOOKING_CANCELLED`. Group events (invitation, answer, confirmed, cancelled, expired) have no notifications yet, because there is no group logic. The bell and the toasts already handle those types.
 - `notification.user_id` has no foreign key on purpose: the check would lock the user's row after another row was locked and can deadlock with a command that holds the user row first (this happened with the removed group procedures). Keep it that way.
-- The bell polls every 15 seconds while the page is visible, shows the unread count, and marks the list read when opened. Schema change for old volumes: `db/migrations/005_notifications.sql`.
+- The bell polls every 15 seconds while the page is visible, shows the unread count, and marks the list read when opened.
 
 ## Correctness requirements
 - No table is allocated twice for the same slot.

@@ -8,7 +8,7 @@ replay of a stored result add none), and booking and cancellation notify the cus
 
 The test creates its own customers and far-future slots and removes everything it created afterwards.
 It needs the demo tables of db/migrations/003_seed_slots.sql (GatherSeat Pisa, GatherSeat London with one
-4-seater) and db/migrations/005_notifications.sql.
+4-seater) and the notification table of db/gatherseat_schema.sql.
 """
 
 import json
