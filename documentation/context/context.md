@@ -28,7 +28,7 @@ GatherSeat is a distributed restaurant reservation system. It supports ordinary 
 
 **Group bookings (as built)**
 
-> **Status: the SQL and Erlang logic are stubs.** The schema (`group_booking`, `group_member`, `table_allocation.group_id`), the Java layer (`/api/groups`, `GroupDao`, request parsers) and the UI (booking panel option, `group.jsp`, My bookings section) are in place. The procedures in `db/group_commands.sql`, the worker's `gw_group` and `gw_expiry` and the group wrappers in `gw_db` refuse every group command (REJECTED, "Group bookings are not implemented") and sweep nothing. The rules below are the design the rest assumes. The full previous implementation is in git history (`01d36ea`, `cdbf7b3`, `3048b08`). `book_table` and `cancel_booking` have no group logic at the moment.
+> **Status: only the data model, the Java layer and the UI exist.** The schema (`group_booking`, `group_member`, `table_allocation.group_id`), the Java layer (`/api/groups`, `GroupDao`, request parsers) and the UI (booking panel option, `group.jsp`, My bookings section) are in place. There are no group stored procedures and no group handling in the Erlang worker: a group command reaches the worker as an unknown operation and is answered UNSUPPORTED, which the page shows as "This group request could not be completed." The rules below are the design the rest assumes. The names they mention (`member_slot_busy`, `gw_expiry`, `create_group`, ...) belong to the implementation that was removed; it is in git history (`01d36ea`, `cdbf7b3`, `3048b08`). `book_table` and `cancel_booking` have no group logic.
 
 - The organizer picks a restaurant and slot and invites other registered customers by email. Creating the group holds the smallest free table that fits invitees + 1 (`table_allocation` row with `group_id`, so a hold and a booking can never overlap).
 - The hold lasts 15 minutes (`create_group`, constant `c_hold_minutes`). Invitees accept or decline. The organizer confirms, or cancels and releases the table. Nobody else can confirm.
@@ -41,9 +41,9 @@ GatherSeat is a distributed restaurant reservation system. It supports ordinary 
 - Commands: `group_create`, `group_respond`, `group_confirm`, `group_cancel` (see `messaging/contract.json`). Tables: `group_booking`, `group_member`. Schema change for old volumes: `db/migrations/004_group_booking.sql`.
 
 **Notifications (as built)**
-- The stored procedures insert a row in `notification` in the same transaction as the change they announce, so a notification exists exactly when the change committed. Refusals (rolled back) and replays of a stored result add none. The web app only lists them and marks them read (`/api/notifications`).
-- Who is told: the customer on `BOOKING_CONFIRMED` and `BOOKING_CANCELLED`; each invitee on `GROUP_INVITE`; the organizer on `GROUP_RESPONSE` (only when an answer changes); members who have not declined on `GROUP_CONFIRMED`, `GROUP_CANCELLED` (organizer cancels the pending group, or cancels the confirmed reservation) and `GROUP_EXPIRED` (the organizer too). Nobody is told about their own group action.
-- `notification.user_id` has no foreign key on purpose: the check would lock the user's row after the group row and could deadlock with a command that holds the user row (lock order: user, then group).
+- `book_table` and `cancel_booking` insert a row in `notification` in the same transaction as the change they announce, so a notification exists exactly when the change committed. Refusals (rolled back) and replays of a stored result add none. The web app only lists them and marks them read (`/api/notifications`).
+- Who is told: the customer, on `BOOKING_CONFIRMED` and `BOOKING_CANCELLED`. Group events (invitation, answer, confirmed, cancelled, expired) have no notifications yet, because there is no group logic. The bell and the toasts already handle those types.
+- `notification.user_id` has no foreign key on purpose: the check would lock the user's row after another row was locked and can deadlock with a command that holds the user row first (this happened with the removed group procedures). Keep it that way.
 - The bell polls every 15 seconds while the page is visible, shows the unread count, and marks the list read when opened. Schema change for old volumes: `db/migrations/005_notifications.sql`.
 
 ## Correctness requirements

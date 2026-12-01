@@ -293,12 +293,12 @@ docker compose exec -T mysql sh -c 'mysql -u gatherseat -p"$MYSQL_PASSWORD" gath
   < db/migrations/001_add_password_hash.sql
 ```
 
-**2b. Add group bookings (existing databases only)**
+**2b. Add the group booking tables and notifications (existing databases only)**
 
-A fresh MySQL volume already has the group tables and procedures. On an older volume, run these **once**, in this order, as the MySQL root user:
+A fresh MySQL volume already has the group tables and the notification table. On an older volume, run these **once**, in this order, as the MySQL root user, from the repository root:
 
 ```bash
-for f in db/migrations/004_group_booking.sql db/migrations/005_notifications.sql db/booking_commands.sql db/group_commands.sql; do
+for f in db/migrations/004_group_booking.sql db/migrations/005_notifications.sql db/booking_commands.sql; do
   docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < "$f"
 done
 docker compose up -d --build            # rebuild the worker and the web app
