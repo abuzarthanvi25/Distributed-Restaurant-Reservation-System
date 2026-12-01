@@ -11,6 +11,8 @@
 %%   src/dispatch/  gw_dispatch          decodes a message and routes it by `operation`
 %%   src/cancel/    gw_cancel            pure handling of the `cancel` command
 %%   src/booking/   gw_booking           pure handling of the `book` command
+%%   src/group/     gw_group             pure handling of the group commands (create, respond, confirm, cancel)
+%%                  gw_expiry            sweeps expired group holds (deadlines live in MySQL)
 %%   src/db/        gw_db                MySQL access (stored procedures)
 %%   src/health/    gw_health            status report (workers, nodes, connections, restarts)
 %%                  gw_health_http       tiny HTTP server that serves the report on GET /health
@@ -20,6 +22,8 @@
 %%     |- gw_restart_log
 %%     |- gw_consumer_sup (one_for_one) -> gw_consumer per restaurant id (permanent)
 %%     |- gw_health_http
+%%     |- gw_expiry
+%% gw_expiry is last, so its restarts disturb nothing else.
 %% gw_restart_log comes first on purpose. It must outlive the consumers it watches. If it ever restarts,
 %% the consumers are restarted too, so that they register with it again.
 -module(gatherseat_worker).
@@ -45,7 +49,8 @@ init([]) ->
     Children = [
         gw_restart_log:child_spec(),
         gw_consumer_sup:child_spec(),
-        gw_health_http:child_spec()
+        gw_health_http:child_spec(),
+        gw_expiry:child_spec()
     ],
     {ok, {#{strategy => rest_for_one, intensity => 5, period => 10}, Children}}.
 

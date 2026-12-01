@@ -76,7 +76,19 @@ handle_info({#'basic.deliver'{delivery_tag = Tag, redelivered = Redelivered},
                   end,
         book => fun(RequestId, CustomerId, RestaurantId, SlotId, Guests) ->
                     gw_db:book_table(Db, RequestId, CustomerId, RestaurantId, SlotId, Guests)
-                end
+                end,
+        group_create => fun(RequestId, OrganizerId, RestaurantId, SlotId, Emails) ->
+                            gw_db:create_group(Db, RequestId, OrganizerId, RestaurantId, SlotId, Emails)
+                        end,
+        group_respond => fun(GroupId, UserId, Response) ->
+                             gw_db:respond_group(Db, GroupId, UserId, Response)
+                         end,
+        group_confirm => fun(RequestId, GroupId, OrganizerId) ->
+                             gw_db:confirm_group(Db, RequestId, GroupId, OrganizerId)
+                         end,
+        group_cancel => fun(GroupId, OrganizerId) ->
+                            gw_db:cancel_group(Db, GroupId, OrganizerId)
+                        end
     },
     case gw_dispatch:handle(Body, Id, Handlers) of
         {reply, Reply} ->

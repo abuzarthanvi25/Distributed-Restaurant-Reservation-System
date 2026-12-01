@@ -1,8 +1,10 @@
 %% MySQL access. The worker never writes SQL of its own: it calls the stored procedures, which hold the
-%% transaction and locking logic (db/booking_commands.sql).
+%% transaction and locking logic (db/booking_commands.sql and db/group_commands.sql).
 -module(gw_db).
 
 -export([connect/0, cancel_booking/3, book_table/6]).
+-export([create_group/6, respond_group/4, confirm_group/4, cancel_group/3, expire_group/2,
+         expired_group_ids/1]).
 
 %% Opens a MySQL connection linked to the calling process.
 connect() ->
@@ -35,6 +37,57 @@ cancel_booking(Conn, ReservationId, CustomerId) ->
 book_table(Conn, RequestId, CustomerId, RestaurantId, SlotId, Guests) ->
     Args = [RequestId, CustomerId, RestaurantId, SlotId, Guests],
     try mysql:query(Conn, <<"CALL book_table(?, ?, ?, ?, ?)">>, Args) of
+        {ok, _Columns, [[Json]]} -> decode_result(Json);
+        {ok, [{_Columns, [[Json]]} | _]} -> decode_result(Json);
+        {error, {1062, _SqlState, _Message}} -> {ok, #{<<"code">> => <<"CONFLICT">>}};
+        {error, {_ErrNo, <<"45000">>, Message}} -> {rejected, Message};
+        {error, Other} -> {error, Other};
+        Other -> {error, {unexpected, Other}}
+    catch
+        exit:Reason -> {error, {exit, Reason}}
+    end.
+
+%% ---- group bookings (db/group_commands.sql) ----
+%% Every procedure answers like book_table: {ok, ResultMap} | {rejected, Message} | {error, Reason}.
+%% create_group and confirm_group are idempotent per request id; respond_group, cancel_group and expire_group
+%% are idempotent by state, so all of them are safe to retry after an {error, _}.
+
+%% CALL create_group(RequestId, OrganizerId, RestaurantId, SlotId, InviteeEmailsJson).
+%% Emails is the list of invited emails; it is normalised (trimmed, lower-cased, sorted) here.
+create_group(Conn, RequestId, OrganizerId, RestaurantId, SlotId, Emails) ->
+    Json = iolist_to_binary(json:encode(gw_group:normalise_emails(Emails))),
+    call_result(Conn, <<"CALL create_group(?, ?, ?, ?, ?)">>,
+                [RequestId, OrganizerId, RestaurantId, SlotId, Json]).
+
+%% CALL respond_group(GroupId, UserId, 'accept' | 'decline').
+respond_group(Conn, GroupId, UserId, Response) ->
+    call_result(Conn, <<"CALL respond_group(?, ?, ?)">>, [GroupId, UserId, Response]).
+
+%% CALL confirm_group(RequestId, GroupId, OrganizerId).
+confirm_group(Conn, RequestId, GroupId, OrganizerId) ->
+    call_result(Conn, <<"CALL confirm_group(?, ?, ?)">>, [RequestId, GroupId, OrganizerId]).
+
+%% CALL cancel_group(GroupId, OrganizerId).
+cancel_group(Conn, GroupId, OrganizerId) ->
+    call_result(Conn, <<"CALL cancel_group(?, ?)">>, [GroupId, OrganizerId]).
+
+%% CALL expire_group(GroupId). Used by gw_expiry; a NOOP result means someone else decided first.
+expire_group(Conn, GroupId) ->
+    call_result(Conn, <<"CALL expire_group(?)">>, [GroupId]).
+
+%% CALL list_expired_groups(): {ok, [GroupId]} (at most 100, oldest deadline first) | {error, Reason}.
+expired_group_ids(Conn) ->
+    try mysql:query(Conn, <<"CALL list_expired_groups()">>, []) of
+        {ok, _Columns, Rows} -> {ok, [Id || [Id] <- Rows]};
+        {ok, [{_Columns, Rows} | _]} -> {ok, [Id || [Id] <- Rows]};
+        {error, Other} -> {error, Other};
+        Other -> {error, {unexpected, Other}}
+    catch
+        exit:Reason -> {error, {exit, Reason}}
+    end.
+
+call_result(Conn, Sql, Args) ->
+    try mysql:query(Conn, Sql, Args) of
         {ok, _Columns, [[Json]]} -> decode_result(Json);
         {ok, [{_Columns, [[Json]]} | _]} -> decode_result(Json);
         {error, {1062, _SqlState, _Message}} -> {ok, #{<<"code">> => <<"CONFLICT">>}};
