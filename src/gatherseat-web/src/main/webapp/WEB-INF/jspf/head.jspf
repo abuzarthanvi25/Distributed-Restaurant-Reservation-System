@@ -4,5 +4,5 @@
 <%@ include file="/WEB-INF/jspf/head-public.jspf" %>
 <meta name="csrf" content="<c:out value='${sessionScope.csrfToken}'/>">
 <script defer src="${pageContext.request.contextPath}/assets/js/gs-core.js?v=20261129b"></script>
-<script defer src="${pageContext.request.contextPath}/assets/js/ui.js?v=20261129b"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/ui.js?v=20261201b"></script>
 <script defer src="${pageContext.request.contextPath}/assets/js/gs-events.js?v=20261129b"></script>
