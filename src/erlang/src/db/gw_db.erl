@@ -47,56 +47,34 @@ book_table(Conn, RequestId, CustomerId, RestaurantId, SlotId, Guests) ->
         exit:Reason -> {error, {exit, Reason}}
     end.
 
-%% ---- group bookings (db/group_commands.sql) ----
-%% Every procedure answers like book_table: {ok, ResultMap} | {rejected, Message} | {error, Reason}.
-%% create_group and confirm_group are idempotent per request id; respond_group, cancel_group and expire_group
-%% are idempotent by state, so all of them are safe to retry after an {error, _}.
+%% ---- group bookings: STUBS ----
+%% The real wrappers called db/group_commands.sql and decoded its JSON answer like book_table does. Until group
+%% bookings are implemented, none of them touches the database: the commands are refused (the caller turns
+%% {rejected, _} into a REJECTED reply) and the sweeper has nothing to do. The previous implementation is in
+%% git history: git show cdbf7b3:src/erlang/src/db/gw_db.erl
+%%
+%% To implement, each one returns {ok, ResultMap} | {rejected, Message} | {error, Reason} (see book_table):
+%%   create_group(Conn, RequestId, OrganizerId, RestaurantId, SlotId, Emails)  CALL create_group(?, ?, ?, ?, ?)
+%%                                           with the emails normalised by gw_group:normalise_emails/1, as JSON
+%%   respond_group(Conn, GroupId, UserId, <<"accept">> | <<"decline">>)         CALL respond_group(?, ?, ?)
+%%   confirm_group(Conn, RequestId, GroupId, OrganizerId)                       CALL confirm_group(?, ?, ?)
+%%   cancel_group(Conn, GroupId, OrganizerId)                                   CALL cancel_group(?, ?)
+%%   expire_group(Conn, GroupId)                                                CALL expire_group(?)
+%%   expired_group_ids(Conn)  {ok, [GroupId]} | {error, Reason}                 CALL list_expired_groups()
 
-%% CALL create_group(RequestId, OrganizerId, RestaurantId, SlotId, InviteeEmailsJson).
-%% Emails is the list of invited emails; it is normalised (trimmed, lower-cased, sorted) here.
-create_group(Conn, RequestId, OrganizerId, RestaurantId, SlotId, Emails) ->
-    Json = iolist_to_binary(json:encode(gw_group:normalise_emails(Emails))),
-    call_result(Conn, <<"CALL create_group(?, ?, ?, ?, ?)">>,
-                [RequestId, OrganizerId, RestaurantId, SlotId, Json]).
+-define(NOT_IMPLEMENTED, {rejected, <<"Group bookings are not implemented">>}).
 
-%% CALL respond_group(GroupId, UserId, 'accept' | 'decline').
-respond_group(Conn, GroupId, UserId, Response) ->
-    call_result(Conn, <<"CALL respond_group(?, ?, ?)">>, [GroupId, UserId, Response]).
+create_group(_Conn, _RequestId, _OrganizerId, _RestaurantId, _SlotId, _Emails) -> ?NOT_IMPLEMENTED.
 
-%% CALL confirm_group(RequestId, GroupId, OrganizerId).
-confirm_group(Conn, RequestId, GroupId, OrganizerId) ->
-    call_result(Conn, <<"CALL confirm_group(?, ?, ?)">>, [RequestId, GroupId, OrganizerId]).
+respond_group(_Conn, _GroupId, _UserId, _Response) -> ?NOT_IMPLEMENTED.
 
-%% CALL cancel_group(GroupId, OrganizerId).
-cancel_group(Conn, GroupId, OrganizerId) ->
-    call_result(Conn, <<"CALL cancel_group(?, ?)">>, [GroupId, OrganizerId]).
+confirm_group(_Conn, _RequestId, _GroupId, _OrganizerId) -> ?NOT_IMPLEMENTED.
 
-%% CALL expire_group(GroupId). Used by gw_expiry; a NOOP result means someone else decided first.
-expire_group(Conn, GroupId) ->
-    call_result(Conn, <<"CALL expire_group(?)">>, [GroupId]).
+cancel_group(_Conn, _GroupId, _OrganizerId) -> ?NOT_IMPLEMENTED.
 
-%% CALL list_expired_groups(): {ok, [GroupId]} (at most 100, oldest deadline first) | {error, Reason}.
-expired_group_ids(Conn) ->
-    try mysql:query(Conn, <<"CALL list_expired_groups()">>, []) of
-        {ok, _Columns, Rows} -> {ok, [Id || [Id] <- Rows]};
-        {ok, [{_Columns, Rows} | _]} -> {ok, [Id || [Id] <- Rows]};
-        {error, Other} -> {error, Other};
-        Other -> {error, {unexpected, Other}}
-    catch
-        exit:Reason -> {error, {exit, Reason}}
-    end.
+expire_group(_Conn, _GroupId) -> {ok, #{<<"code">> => <<"NOOP">>, <<"status">> => <<"NOT_IMPLEMENTED">>}}.
 
-call_result(Conn, Sql, Args) ->
-    try mysql:query(Conn, Sql, Args) of
-        {ok, _Columns, [[Json]]} -> decode_result(Json);
-        {ok, [{_Columns, [[Json]]} | _]} -> decode_result(Json);
-        {error, {1062, _SqlState, _Message}} -> {ok, #{<<"code">> => <<"CONFLICT">>}};
-        {error, {_ErrNo, <<"45000">>, Message}} -> {rejected, Message};
-        {error, Other} -> {error, Other};
-        Other -> {error, {unexpected, Other}}
-    catch
-        exit:Reason -> {error, {exit, Reason}}
-    end.
+expired_group_ids(_Conn) -> {ok, []}.
 
 decode_result(Json) when is_binary(Json) ->
     try json:decode(Json) of
