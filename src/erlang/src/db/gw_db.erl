@@ -1,10 +1,8 @@
 %% MySQL access. The worker never writes SQL of its own: it calls the stored procedures, which hold the
-%% transaction and locking logic (db/booking_commands.sql and db/group_commands.sql).
+%% transaction and locking logic (db/booking_commands.sql).
 -module(gw_db).
 
 -export([connect/0, cancel_booking/3, book_table/6]).
--export([create_group/6, respond_group/4, confirm_group/4, cancel_group/3, expire_group/2,
-         expired_group_ids/1]).
 
 %% Opens a MySQL connection linked to the calling process.
 connect() ->
@@ -46,35 +44,6 @@ book_table(Conn, RequestId, CustomerId, RestaurantId, SlotId, Guests) ->
     catch
         exit:Reason -> {error, {exit, Reason}}
     end.
-
-%% ---- group bookings: STUBS ----
-%% The real wrappers called db/group_commands.sql and decoded its JSON answer like book_table does. Until group
-%% bookings are implemented, none of them touches the database: the commands are refused (the caller turns
-%% {rejected, _} into a REJECTED reply) and the sweeper has nothing to do. The previous implementation is in
-%% git history: git show cdbf7b3:src/erlang/src/db/gw_db.erl
-%%
-%% To implement, each one returns {ok, ResultMap} | {rejected, Message} | {error, Reason} (see book_table):
-%%   create_group(Conn, RequestId, OrganizerId, RestaurantId, SlotId, Emails)  CALL create_group(?, ?, ?, ?, ?)
-%%                                           with the emails normalised by gw_group:normalise_emails/1, as JSON
-%%   respond_group(Conn, GroupId, UserId, <<"accept">> | <<"decline">>)         CALL respond_group(?, ?, ?)
-%%   confirm_group(Conn, RequestId, GroupId, OrganizerId)                       CALL confirm_group(?, ?, ?)
-%%   cancel_group(Conn, GroupId, OrganizerId)                                   CALL cancel_group(?, ?)
-%%   expire_group(Conn, GroupId)                                                CALL expire_group(?)
-%%   expired_group_ids(Conn)  {ok, [GroupId]} | {error, Reason}                 CALL list_expired_groups()
-
--define(NOT_IMPLEMENTED, {rejected, <<"Group bookings are not implemented">>}).
-
-create_group(_Conn, _RequestId, _OrganizerId, _RestaurantId, _SlotId, _Emails) -> ?NOT_IMPLEMENTED.
-
-respond_group(_Conn, _GroupId, _UserId, _Response) -> ?NOT_IMPLEMENTED.
-
-confirm_group(_Conn, _RequestId, _GroupId, _OrganizerId) -> ?NOT_IMPLEMENTED.
-
-cancel_group(_Conn, _GroupId, _OrganizerId) -> ?NOT_IMPLEMENTED.
-
-expire_group(_Conn, _GroupId) -> {ok, #{<<"code">> => <<"NOOP">>, <<"status">> => <<"NOT_IMPLEMENTED">>}}.
-
-expired_group_ids(_Conn) -> {ok, []}.
 
 decode_result(Json) when is_binary(Json) ->
     try json:decode(Json) of

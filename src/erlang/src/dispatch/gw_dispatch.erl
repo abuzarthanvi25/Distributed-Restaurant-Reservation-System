@@ -11,9 +11,7 @@
 %% handle(Body, RestaurantId, Handlers) -> {reply, ReplyMap} | {retry, Reason}
 %%   Body          raw JSON of the message
 %%   RestaurantId  the restaurant whose queue the message came from
-%%   Handlers      #{cancel := CancelFun, book := BookFun, group_create := Fun, group_respond := Fun,
-%%                   group_confirm := Fun, group_cancel := Fun}, see gw_cancel:handle/2, gw_booking:handle/2
-%%                   and gw_group:handle/3. Only the handler of the routed operation has to be present.
+%%   Handlers      #{cancel := CancelFun, book := BookFun}, see gw_cancel:handle/2 and gw_booking:handle/2
 -spec handle(binary(), integer(), map()) -> {reply, map()} | {retry, term()}.
 handle(Body, RestaurantId, Handlers) ->
     try json:decode(Body) of
@@ -36,10 +34,6 @@ route(Command, RestaurantId, Handlers) ->
             case maps:get(<<"operation">>, Command, null) of
                 <<"cancel">> -> gw_cancel:handle(Command, maps:get(cancel, Handlers));
                 <<"book">> -> gw_booking:handle(Command, maps:get(book, Handlers));
-                <<"group_create">> -> gw_group:handle(create, Command, maps:get(group_create, Handlers));
-                <<"group_respond">> -> gw_group:handle(respond, Command, maps:get(group_respond, Handlers));
-                <<"group_confirm">> -> gw_group:handle(confirm, Command, maps:get(group_confirm, Handlers));
-                <<"group_cancel">> -> gw_group:handle(cancel, Command, maps:get(group_cancel, Handlers));
                 null -> {reply, unsupported(RequestId, <<"Missing operation">>)};
                 Operation when is_binary(Operation) ->
                     {reply, unsupported(RequestId, <<"Unsupported operation: ", Operation/binary>>)};

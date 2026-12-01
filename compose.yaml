@@ -13,8 +13,7 @@ services:
       - mysql_data:/var/lib/mysql
       - ./db/gatherseat_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ./db/booking_commands.sql:/docker-entrypoint-initdb.d/02_commands.sql:ro
-      - ./db/group_commands.sql:/docker-entrypoint-initdb.d/03_group_commands.sql:ro
-      - ./db/sample_data.sql:/docker-entrypoint-initdb.d/04_seed.sql:ro
+      - ./db/sample_data.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 10s
