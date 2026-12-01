@@ -124,11 +124,8 @@ proc: BEGIN
 
     -- one active booking per member and slot, across all restaurants
     IF v_outcome IS NULL THEN
-        SELECT COUNT(*) INTO v_member_conflict
-        FROM reservation
-        WHERE customer_id = p_customer_id
-          AND slot_id = p_slot_id
-          AND status = 'CONFIRMED';
+        -- counts CONFIRMED reservations and seats accepted in live groups (see group_commands.sql)
+        SET v_member_conflict = member_slot_busy(p_customer_id, p_slot_id, NULL);
 
         IF v_member_conflict > 0 THEN
             SET v_outcome = 'MEMBER_SLOT_CONFLICT';
@@ -247,6 +244,11 @@ BEGIN
         WHERE id = p_reservation_id;
 
         DELETE FROM table_allocation
+        WHERE reservation_id = p_reservation_id;
+
+        -- cancelling a group's reservation cancels the group, which frees its members
+        UPDATE group_booking
+        SET status = 'CANCELLED'
         WHERE reservation_id = p_reservation_id;
 
         COMMIT;

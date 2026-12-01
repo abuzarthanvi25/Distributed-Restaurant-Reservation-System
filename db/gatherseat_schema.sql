@@ -47,14 +47,54 @@ CREATE TABLE IF NOT EXISTS reservation (
     CHECK (guests > 0)
 );
 
+-- A group booking holds a table while members respond (status PENDING), then becomes one reservation.
+CREATE TABLE IF NOT EXISTS group_booking (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    request_id VARCHAR(100) NOT NULL UNIQUE,
+    organizer_id BIGINT NOT NULL,
+    restaurant_id BIGINT NOT NULL,
+    slot_id BIGINT NOT NULL,
+    table_id BIGINT NOT NULL,
+    guests INT NOT NULL,                       -- invited headcount including the organizer
+    status ENUM('PENDING', 'CONFIRMED', 'CANCELLED', 'EXPIRED') NOT NULL DEFAULT 'PENDING',
+    deadline_at DATETIME NOT NULL,
+    reservation_id BIGINT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (organizer_id) REFERENCES app_user(id),
+    FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+    FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
+    FOREIGN KEY (table_id) REFERENCES dining_table(id),
+    FOREIGN KEY (reservation_id) REFERENCES reservation(id),
+    KEY idx_group_pending_deadline (status, deadline_at),
+    CHECK (guests > 1)
+);
+
+-- Membership is fixed when the group is created; only the response changes.
+CREATE TABLE IF NOT EXISTS group_member (
+    group_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    response ENUM('INVITED', 'ACCEPTED', 'DECLINED') NOT NULL DEFAULT 'INVITED',
+    responded_at DATETIME NULL,
+    PRIMARY KEY (group_id, user_id),
+    FOREIGN KEY (group_id) REFERENCES group_booking(id),
+    FOREIGN KEY (user_id) REFERENCES app_user(id),
+    KEY idx_group_member_user (user_id)
+);
+
+-- One row per allocated table and slot. It belongs to a reservation or to a pending group hold.
+-- uq_table_slot is the single backstop: holds and bookings can never overlap.
 CREATE TABLE IF NOT EXISTS table_allocation (
-    reservation_id BIGINT PRIMARY KEY,
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservation_id BIGINT NULL UNIQUE,
+    group_id BIGINT NULL UNIQUE,
     table_id BIGINT NOT NULL,
     slot_id BIGINT NOT NULL,
     FOREIGN KEY (reservation_id) REFERENCES reservation(id),
+    FOREIGN KEY (group_id) REFERENCES group_booking(id),
     FOREIGN KEY (table_id) REFERENCES dining_table(id),
     FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
-    UNIQUE KEY uq_table_slot (table_id, slot_id)
+    UNIQUE KEY uq_table_slot (table_id, slot_id),
+    CHECK ((reservation_id IS NULL) <> (group_id IS NULL))
 );
 
 CREATE TABLE IF NOT EXISTS restaurant_slot (
