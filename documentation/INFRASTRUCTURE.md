@@ -55,7 +55,7 @@ Browser ──HTTP──▶ Java / Tomcat 11 (gatherseat-web :8080)
 - **Erlang (`erlang-worker`):** OTP 29 release (`gatherseat_worker`) supervising one `gw_consumer` per restaurant ID (`GATHERSEAT_RESTAURANT_IDS`), executing MySQL stored procedures (`book_table`, `cancel_booking`), replying to `reply_to`, and serving `GET /health` on port `8090`.
 - **MySQL (`mysql`):** Authoritative InnoDB state, enforcing table/slot uniqueness (`uq_table_slot`), single-active-booking-per-member-per-slot (`uq_member_slot_active`), and request-ID idempotency (`command_result`).
 
-> **Current scope note:** Ordinary bookings, cancellations, login/registration, availability search, and My Bookings are implemented and containerized. On the WebSocket layer, `EventEndpoint` (`/ws/events`), `GSEvents` (`gs-events.js`), and `GSEvents.connect()` on the restaurants page are implemented, but `EventEndpoint.broadcast(...)` is not yet wired to a RabbitMQ event consumer, there is no `gatherseat.events.v1` outbox publisher in Erlang or outbox table in MySQL, and `my-bookings.js` does not subscribe to live events. Group bookings, waiting lists, and manager dashboard tools (`staff/home.jsp`) are not yet implemented.
+> **Current scope note:** Ordinary bookings, cancellations, login/registration, availability search, and My Bookings are implemented and containerized. On the WebSocket layer, `EventEndpoint` (`/ws/events`), `GSEvents` (`gs-events.js`), and `GSEvents.connect()` on the restaurants page are implemented, but `EventEndpoint.broadcast(...)` is not yet wired to a RabbitMQ event consumer, there is no `gatherseat.events.v1` outbox publisher in Erlang or outbox table in MySQL, and `my-bookings.js` does not subscribe to live events. Group bookings (create, respond, confirm, cancel, expiry sweep) are implemented; waiting lists and manager dashboard tools (`staff/home.jsp`) are not yet implemented.
 
 ---
 
@@ -287,7 +287,8 @@ When `erlang-worker` starts, `gw_consumer.erl` automatically declares:
   - 5 dining tables (Pisa: capacities `2, 4, 6, 2`; London: capacity `4`)
   - 2 fixed slots (`2026-12-01`) plus 14 days of lunch (`12:00–14:00`) and dinner (`19:00–21:00`, `21:00–23:00`) slots across both restaurants.
 - **`db/seed_demo_restaurants.sql`** (optional, **not** part of Compose init): destructively replaces bookings and the catalogue with 6 demo restaurants (IDs `1–6`) and 14 days of slots. Do not run it if you plan to run `tests/test_booking_rules.py`, which checks for `sample_data.sql`'s Pisa capacities `[2, 2, 4, 6]`.
-- **`db/migrations/` (`001`, `002`, `003`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
+- **`db/migrations/` (`001`, `002`, `003`, `004`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
+- **`db/group_commands.sql`** (Compose init `03_group_commands.sql`): the group procedures and `member_slot_busy`. On an old volume, run `004_group_booking.sql`, then `booking_commands.sql`, then `group_commands.sql` as the MySQL root user (the header of the migration has the commands). Both command files drop and recreate their procedures, so running them again is safe.
 
 ### 10.2 Authentication and Roles
 
@@ -323,7 +324,8 @@ Not yet verified in this run:
 - Live booking creation and cancellation mutations through the browser UI.
 - WebSocket connection and messaging in the containerized stack (no RabbitMQ outbox/event bridge is wired yet).
 - `tests/test_booking_rules.py`, `tests/test_concurrent_booking.py`, and `gw_crash_recovery_tests` against the 4-service Compose stack.
-- Group bookings, waiting lists, and manager dashboard tools (not yet implemented).
+- Group bookings through the full Compose stack in a browser (the procedures, handlers and parsers are tested on their own; see `OUT_OF_SCOPE.md` G8).
+- Waiting lists and manager dashboard tools (not yet implemented).
 
 ---
 

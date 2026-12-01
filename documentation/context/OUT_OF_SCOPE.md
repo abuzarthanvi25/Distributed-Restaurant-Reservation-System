@@ -35,7 +35,7 @@ Things we noticed while building authentication, customer/manager roles, My book
 |---|---|---|---|---|
 | D1 | **`Restaurant` model does not match the DB.** The Java model has description, address and cuisine. The table only has name and city. `/api/restaurants` still returns hard-coded data. | Restaurants are not part of this task. | None for auth | Small |
 | D2 | **Migration tooling.** Migrations are plain SQL files run by hand. A second run of migration 001 fails. | Fine for a course project. | Low | Medium (Flyway or Liquibase) |
-| D3 | **Group bookings, waiting lists, outbox table.** Not in the schema yet. | Other team members' scope. | None | Large |
+| D3 | **Waiting lists and the outbox table.** Not in the schema yet. (Group bookings are: see "Group bookings (G)".) | Other team members' scope. | None | Large |
 
 ## Architecture and integration
 
@@ -90,6 +90,19 @@ Found by reading `origin/mohamed/persistence-messaging` (not merged into this br
 | I5 | **Command shape and reply codes.** The branch's command has a `"version": 1` field that our web app does not send. Its cancel reply code is `CANCELLED`, and not-found is `RESERVATION_NOT_FOUND`. Our web app already treats any unknown code as a rejection, so that part works. | Possible rejection of commands without `version`. | Low | Small |
 | I6 | **Publisher confirms.** The branch recommends confirms plus retry on timeout. The web app publishes persistent, mandatory messages but does not wait for confirms. | A broker crash right after publish could lose a command, and the user would see "unknown". | Low | Small |
 | I7 | **Event outbox and events.** The branch adds an outbox and `reservation.*` events. The web app does not consume them. | The page does not update live. | None | Medium (see B3, C4) |
+
+## Group bookings (G)
+
+| # | Item | Why skipped | Risk | Effort |
+|---|---|---|---|---|
+| G1 | **No push for group events.** The group page polls every 4 seconds while the group is pending. Invitees are not notified when they are invited, and the organizer is not notified when someone answers. `EventEndpoint.broadcast` is not wired to RabbitMQ yet (see the outbox work). | Needs the outbox and event bridge, which belong to the persistence-messaging task. | Low (a short delay, and invitees see the invitation on My bookings) | Medium |
+| G2 | **Members cannot leave after confirmation.** Only the organizer can cancel, which cancels the whole group. | Not required by the project rules. | Low | Small to medium |
+| G3 | **The table is not re-picked when people decline.** A group of 6 where 4 decline keeps the 6-seater. | Avoids a re-allocation race. The docs fix membership during the hold. | Low (a bigger table than needed) | Medium |
+| G4 | **Invitees are found by exact email only.** There is no user search and no invitations to people who have no account. | A user search endpoint leaks who has an account. | None | Medium |
+| G5 | **The hold length (15 minutes) is a constant in `create_group`.** The organizer cannot choose it. | Keeps expiry easy to demo and test. | None | Small |
+| G6 | **Expiry is checked every 5 seconds** (`gw_expiry`). A hold stays in `table_allocation` up to about 5 seconds after its deadline. Confirm, respond and the group page already treat it as expired, and `book_table` already counts the organizer as free again, but its table stays unavailable until the sweep. | A sweep is simpler than a timer per group and survives restarts. | Low | Small: sweep more often, or release in `book_table` |
+| G7 | **`member_slot_busy` is a stored function** and needs `READS SQL DATA`. If the MySQL server runs with binary logging and an account without SUPER creates it, MySQL may refuse unless `log_bin_trust_function_creators` is on. The Docker init scripts run as root, so this does not occur there. | One shared rule for four procedures. | Low | Small |
+| G8 | **No Erlang test against a real database for group commands.** The handlers and the sweep are unit tested with fake database functions. The procedures are tested in `tests/test_group_booking.py`. The full path (web, RabbitMQ, worker, MySQL) was not run in the browser in this task. | Needs the whole Compose stack with the new migration. | Medium (integration surprises) | Small |
 
 ## Erlang worker in Docker and the health API (M7)
 

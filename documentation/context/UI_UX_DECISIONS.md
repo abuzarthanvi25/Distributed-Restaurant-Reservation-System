@@ -67,6 +67,17 @@ The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css
 | The list reloads after every attempt, whatever the result. | The table always shows the stored state. |
 | Refusals use one generic message ("This booking could not be cancelled."). | The user gets a clear outcome without internal details. |
 
+## Group bookings (December 2026)
+
+- **Start in the existing panel.** "Book for a group" is a checkbox in the Find a table summary. It adds one field for emails (commas, spaces or new lines) and a live count ("You + 2 invited = 3 guests"). The button changes to "Hold table for group". The Guests number of the search is replaced by invitees + 1, because the party is whoever is invited.
+- **Say what the hold means** before it happens: the panel explains that a table is held for 15 minutes while friends respond.
+- **One page per group** (`group.jsp?id=`): status, a countdown (counted from the database's seconds, so it needs no clock of its own and is not announced every second), the people with their answer as icon plus word, and the actions that make sense for the role. Organizer: Confirm booking for N, Cancel group. Invitee: Join group, Decline.
+- **Confirm shows the consequence** in a dialog: the booking is for the people who joined, and anyone who has not answered is left out.
+- **Invitees are told on My bookings.** A "Group bookings" section appears above the tabs only when there is something to do (a hold, an invitation, or a group joined). Groups never block the bookings list: if they fail to load, the section stays hidden.
+- **Emails are for the organizer only.** Invitees see names.
+- **Same retry rules as bookings.** Every action has a token. An unknown outcome keeps it, so "Check again" repeats the same request. The create token also depends on the invitees, because the same token with different people would be refused.
+- **Polling.** The group page reloads every 4 seconds while pending and stops once the group is decided.
+
 ## UI revamp (November 2026)
 
 - **Design system:** one hand-written stylesheet (`assets/css/gs.css`) with tokens (colour, spacing, radius, elevation), light and dark themes (system preference, manual toggle saved in `localStorage`), and a self-hosted Inter font. No framework and no build step.

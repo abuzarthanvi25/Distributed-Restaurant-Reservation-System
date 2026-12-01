@@ -26,6 +26,17 @@ GatherSeat is a distributed restaurant reservation system. It supports ordinary 
 - A group hold expires at its deadline if the group has not confirmed; membership is fixed during the hold.
 - A released table goes to the earliest compatible waiting-list entry.
 
+**Group bookings (as built)**
+- The organizer picks a restaurant and slot and invites other registered customers by email. Creating the group holds the smallest free table that fits invitees + 1 (`table_allocation` row with `group_id`, so a hold and a booking can never overlap).
+- The hold lasts 15 minutes (`create_group`, constant `c_hold_minutes`). Invitees accept or decline. The organizer confirms, or cancels and releases the table. Nobody else can confirm.
+- Confirming turns the hold into one `reservation` owned by the organizer, with `guests` equal to the accepted headcount (organizer included). Members who did not accept are left out. The table is sized at creation and is not re-picked.
+- Membership is fixed. A decline only changes the final headcount.
+- A seat accepted in a group (pending and before its deadline, or confirmed) counts as the member's booking for that slot. `member_slot_busy` checks it in `book_table`, `create_group` and `respond_group`, always under the member's `app_user` row lock. Invitations alone block nothing.
+- `confirm_group` and `expire_group` both decide under the `group_booking` row lock, so a confirmation racing with expiry has one outcome. A confirmation after the deadline expires the group itself. Repeating a confirmation (even with a new request id) returns the same reservation.
+- Expiry is not a command. `gw_expiry` in the Erlang worker lists pending groups past their deadline (`list_expired_groups`) every few seconds and calls `expire_group` for each, so deadlines survive a worker restart.
+- Cancelling a confirmed group's reservation (`cancel_booking`) also cancels the group and frees its members.
+- Commands: `group_create`, `group_respond`, `group_confirm`, `group_cancel` (see `messaging/contract.json`). Tables: `group_booking`, `group_member`. Schema change for old volumes: `db/migrations/004_group_booking.sql`.
+
 ## Correctness requirements
 - No table is allocated twice for the same slot.
 - A member cannot have two active bookings at the same time, even across restaurants.
