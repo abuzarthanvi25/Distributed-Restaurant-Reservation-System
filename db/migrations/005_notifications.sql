@@ -1,17 +1,16 @@
 -- Migration 005: in-app notifications.
 --   * notification table
---   * book_table, cancel_booking and the group procedures write notifications in their own transaction
---     (helpers: describe_slot, describe_reservation, notify_user, notify_group)
+--   * book_table and cancel_booking write notifications in their own transaction
+--     (helpers: describe_slot, describe_reservation, notify_user)
 --
 -- Run ONCE on an existing database (fresh volumes already have all of this), as the MySQL root user,
 -- in this order:
 --   docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < db/migrations/005_notifications.sql
 --   docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < db/booking_commands.sql
---   docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < db/group_commands.sql
--- (the two command files are idempotent: they drop and recreate every procedure)
+-- (booking_commands.sql is idempotent: it drops and recreates every procedure)
 
--- user_id deliberately has NO foreign key: the check would lock the user's row while a group procedure already
--- holds the group row, which breaks the lock order "user row first" and can deadlock.
+-- user_id deliberately has NO foreign key: the check would lock the user's row, which breaks the lock order
+-- "user row first" and deadlocked group procedures that took the group row before inserting a notification.
 CREATE TABLE IF NOT EXISTS notification (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     user_id BIGINT NOT NULL,

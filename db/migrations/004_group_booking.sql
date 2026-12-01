@@ -1,17 +1,14 @@
--- Migration 004: group bookings (documentation/context/context.md).
+-- Migration 004: group booking data model (documentation/context/context.md).
 --   * group_booking and group_member tables
 --   * table_allocation can hold a table for a pending group as well as for a reservation
 --     (surrogate id, nullable reservation_id / group_id, exactly one of them set; uq_table_slot is unchanged)
---   * stored procedures: member_slot_busy, create_group, respond_group, confirm_group, cancel_group, expire_group
---   * book_table and cancel_booking are redefined (accepted group seats count as slot conflicts; cancelling a
---     group's reservation cancels the group)
 --
--- Run ONCE on an existing database (fresh volumes already have all of this), as the MySQL root user,
--- in this order:
+-- Only the data model is here. The Java layer and the UI read these tables; nothing writes them yet (no stored
+-- procedures and no worker handling for groups exist). The previous implementation is in git history
+-- (01d36ea, cdbf7b3).
+--
+-- Run ONCE on an existing database (fresh volumes already have all of this), as the MySQL root user:
 --   docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < db/migrations/004_group_booking.sql
---   docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < db/booking_commands.sql
---   docker compose exec -T mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" gatherseat' < db/group_commands.sql
--- (the two command files are idempotent: they drop and recreate every procedure)
 
 CREATE TABLE IF NOT EXISTS group_booking (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,

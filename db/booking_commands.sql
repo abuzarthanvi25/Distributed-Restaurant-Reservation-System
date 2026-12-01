@@ -51,24 +51,6 @@ BEGIN
     VALUES (p_user_id, p_type, p_message, p_link);
 END$$
 
-DROP PROCEDURE IF EXISTS notify_group$$
-
--- Tells every member of a group who has not declined, except p_exclude_user (0 excludes nobody).
-CREATE PROCEDURE notify_group(
-    IN p_group_id BIGINT,
-    IN p_exclude_user BIGINT,
-    IN p_type VARCHAR(40),
-    IN p_message VARCHAR(300)
-)
-BEGIN
-    INSERT INTO notification (user_id, type, message, link)
-    SELECT m.user_id, p_type, p_message, CONCAT('/group.jsp?id=', p_group_id)
-    FROM group_member m
-    WHERE m.group_id = p_group_id
-      AND m.user_id <> p_exclude_user
-      AND m.response <> 'DECLINED';
-END$$
-
 DROP PROCEDURE IF EXISTS book_table$$
 
 -- Books the smallest free table that fits, for one customer, one restaurant and one slot.
