@@ -35,7 +35,7 @@ Things we noticed while building authentication, customer/manager roles, My book
 |---|---|---|---|---|
 | D1 | **`Restaurant` model does not match the DB.** The Java model has description, address and cuisine. The table only has name and city. `/api/restaurants` still returns hard-coded data. | Restaurants are not part of this task. | None for auth | Small |
 | D2 | **Migration tooling.** Migrations are plain SQL files run by hand. A second run of migration 001 fails. | Fine for a course project. | Low | Medium (Flyway or Liquibase) |
-| D3 | **Waiting lists and the outbox table.** Not in the schema yet. (Group bookings are: see "Group bookings (G)".) | Other team members' scope. | None | Large |
+| D3 | **Group bookings, waiting lists, outbox table.** Not in the schema yet. | Other team members' scope. | None | Large |
 
 ## Architecture and integration
 
@@ -90,29 +90,6 @@ Found by reading `origin/mohamed/persistence-messaging` (not merged into this br
 | I5 | **Command shape and reply codes.** The branch's command has a `"version": 1` field that our web app does not send. Its cancel reply code is `CANCELLED`, and not-found is `RESERVATION_NOT_FOUND`. Our web app already treats any unknown code as a rejection, so that part works. | Possible rejection of commands without `version`. | Low | Small |
 | I6 | **Publisher confirms.** The branch recommends confirms plus retry on timeout. The web app publishes persistent, mandatory messages but does not wait for confirms. | A broker crash right after publish could lose a command, and the user would see "unknown". | Low | Small |
 | I7 | **Event outbox and events.** The branch adds an outbox and `reservation.*` events. The web app does not consume them. | The page does not update live. | None | Medium (see B3, C4) |
-
-## Group bookings (G)
-
-| # | Item | Why skipped | Risk | Effort |
-|---|---|---|---|---|
-| G0 | **No group logic outside the Java layer and the UI.** There are no group stored procedures, no group handling in the Erlang worker (no handlers, no routes, no expiry sweeper) and no group notifications. The tables exist and the Java layer and the UI work against them. A group command reaches the worker as an unknown operation (UNSUPPORTED) and the page says "This group request could not be completed." `book_table` and `cancel_booking` have no group logic. The full implementation, with its tests, was removed and is in git history: `01d36ea` (SQL and `tests/test_group_booking.py`), `cdbf7b3` (Erlang and its tests) and `3048b08` (SQL with notifications and their tests). | Group logic is the Erlang and persistence owners' part of the project. | High: a user can open the group screens but cannot create or answer a group | Medium (restore the procedures, then the worker, then the tests) |
-| G1 | **No push for group events.** The group page polls every 4 seconds while the group is pending, and the notification bell polls every 15 seconds (see "Notifications (N)"). `EventEndpoint.broadcast` is not wired to RabbitMQ yet (see the outbox work). | Needs the outbox and event bridge, which belong to the persistence-messaging task. | Low (a delay of up to 15 seconds) | Medium |
-| G2 | **Members cannot leave after confirmation.** Only the organizer can cancel, which cancels the whole group. | Not required by the project rules. | Low | Small to medium |
-| G3 | **The table is not re-picked when people decline.** A group of 6 where 4 decline keeps the 6-seater. | Avoids a re-allocation race. The docs fix membership during the hold. | Low (a bigger table than needed) | Medium |
-| G4 | **Invitees are found by exact email only.** There is no user search and no invitations to people who have no account. | A user search endpoint leaks who has an account. | None | Medium |
-| G5 | **The hold length (15 minutes) is a constant in `create_group`.** The organizer cannot choose it. | Keeps expiry easy to demo and test. | None | Small |
-
-## Notifications (N)
-
-| # | Item | Why skipped | Risk | Effort |
-|---|---|---|---|---|
-| N1 | **Polling, not push.** The bell asks the server every 15 seconds while the page is visible (and when the bell is opened or the tab becomes visible again). A notification can take up to that long to show. A toast appears for notifications about other people's actions (invitations, answers, group outcomes), not for booking confirmations and cancellations, because the page that caused those already says so. | The event bridge (`gatherseat.events.v1`, outbox) is not built. When it is, a `notification` WebSocket event already makes the bell refresh at once. | Low | Medium |
-| N2 | **No email or other channels.** In-app only. | Not required by the project. | None | Medium |
-| N3 | **Only the 20 newest notifications are shown, and nothing is ever deleted.** The table grows. | Keeps the feature small. | Low | Small: a purge job, or paging |
-| N4 | **Marking read is written by the web app** (`NotificationDao.markRead`), while every booking and group change goes through the worker. It is personal display state and safe to repeat. | Sending it through RabbitMQ would add a failure mode to a click on the bell. | None | Small |
-| N5 | **No foreign key on `notification.user_id`.** A foreign key made the (now removed) group procedures deadlock (shared lock on the user row after the group row). Notifications of a deleted user would stay. Users are never deleted today. | Lock order is more important. | None | Small |
-| N6 | **Managers have a bell but get no notifications.** Nothing is addressed to managers yet. | No manager features exist yet. | None | Small |
-| N7 | **Texts are English and built in SQL**, with the restaurant name and the slot time in the database's time zone. | Keeps the rule "written in the same transaction" simple. | Low (time zone differences between database and browser are not corrected) | Medium |
 
 ## Erlang worker in Docker and the health API (M7)
 

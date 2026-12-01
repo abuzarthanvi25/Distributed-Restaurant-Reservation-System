@@ -18,18 +18,8 @@ document.addEventListener('DOMContentLoaded', function () {
     var backdrop = document.getElementById('sheet-backdrop');
     var confirmButton = document.getElementById('confirm-button');
     var backButton = document.getElementById('confirm-back');
-    var groupToggle = document.getElementById('group-toggle');
-    var groupFields = document.getElementById('group-fields');
-    var groupEmails = document.getElementById('group-emails');
-    var groupCount = document.getElementById('group-count');
-    var groupError = document.getElementById('group-error');
-    var nextStepText = document.getElementById('next-step-text');
 
     var MAX_GUESTS = 20;
-    var SOLO_NEXT_STEP = nextStepText.textContent;
-    var GROUP_NEXT_STEP = 'We hold a table for your whole group for 15 minutes while your friends respond. ' +
-        'You confirm once they have, or the hold is released.';
-    var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     var dateFormat = new Intl.DateTimeFormat('en-GB', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
@@ -50,8 +40,6 @@ document.addEventListener('DOMContentLoaded', function () {
     var selectedButton = null;
     var token = null;                            // retry token of the booking in progress
     var tokenKey = null;                         // which selection the token belongs to
-    var groupToken = null;                       // retry token of the group hold in progress
-    var groupTokenKey = null;                    // the slot and invitees it belongs to
 
     // ---- small helpers ----
 
@@ -293,7 +281,6 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('confirm-time').textContent = selection.time;
         document.getElementById('confirm-guests').textContent = String(guests);
         hideNotice();
-        updateGroupUi();
         resetConfirmButton();
         summaryEmpty.hidden = true;
         summaryBody.hidden = false;
@@ -309,53 +296,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function resetConfirmButton(text) {
         setConfirmLoading(false);
-        confirmButton.textContent = text || (groupToggle.checked ? 'Hold table for group' : 'Confirm booking');
-    }
-
-    // ---- group booking: the same panel, with the people to invite ----
-
-    /** The invited emails typed so far, lower-cased, and the first problem with them (or ''). */
-    function readInvitees() {
-        var emails = groupEmails.value.split(/[\s,;]+/).map(function (e) { return e.trim().toLowerCase(); })
-            .filter(function (e) { return e !== ''; });
-        var problem = '';
-        var seen = {};
-        for (var i = 0; i < emails.length && !problem; i++) {
-            if (!EMAIL.test(emails[i])) {
-                problem = '"' + emails[i] + '" is not a valid email address.';
-            } else if (seen[emails[i]]) {
-                problem = 'Each person can only be invited once: ' + emails[i] + '.';
-            }
-            seen[emails[i]] = true;
-        }
-        if (!problem && emails.length > MAX_GUESTS - 1) {
-            problem = 'You can invite up to ' + (MAX_GUESTS - 1) + ' people.';
-        }
-        return { emails: emails, problem: problem };
-    }
-
-    function showGroupError(text) {
-        groupError.textContent = text;
-        groupError.hidden = !text;
-        groupEmails.setAttribute('aria-invalid', text ? 'true' : 'false');
-    }
-
-    /** Keeps the panel in step with the toggle: party size, button text and the explanation. */
-    function updateGroupUi() {
-        var group = groupToggle.checked;
-        groupFields.hidden = !group;
-        nextStepText.textContent = group ? GROUP_NEXT_STEP : SOLO_NEXT_STEP;
-        if (!selection) { return; }
-        var party = selection.guests;
-        if (group) {
-            var invitees = readInvitees();
-            party = invitees.emails.length + 1;
-            groupCount.textContent = invitees.emails.length === 0
-                ? 'You are the organizer. Add at least one email.'
-                : 'You + ' + invitees.emails.length + ' invited = ' + party + ' guests';
-        }
-        document.getElementById('confirm-guests').textContent = String(party);
-        if (!confirmButton.disabled) { resetConfirmButton(); }
+        confirmButton.textContent = text || 'Confirm booking';
     }
 
     function closeConfirm() {
@@ -375,78 +316,8 @@ document.addEventListener('DOMContentLoaded', function () {
         tokenKey = null;
     }
 
-    /** Holds a table for the group, then opens the group page where the members' answers are collected. */
-    function confirmGroup() {
-        var current = selection;
-        var invitees = readInvitees();
-        if (invitees.emails.length === 0) {
-            showGroupError('Add at least one email to invite.');
-            groupEmails.focus();
-            return;
-        }
-        if (invitees.problem) {
-            showGroupError(invitees.problem);
-            groupEmails.focus();
-            return;
-        }
-        showGroupError('');
-
-        // The retry token belongs to this exact request: other invitees or another time need a new one.
-        var key = slotKey(current.restaurantId, current.slotId, 'g') + '|' + invitees.emails.slice().sort().join(',');
-        if (key !== groupTokenKey) {
-            groupToken = newToken();
-            groupTokenKey = key;
-        }
-        setConfirmLoading(true);
-
-        GS.api('/api/groups', {
-            method: 'POST',
-            body: {
-                restaurantId: current.restaurantId,
-                slotId: current.slotId,
-                invitees: invitees.emails,
-                requestId: groupToken
-            }
-        }).then(function (body) {
-            var data = body.data || {};
-            if (data.outcome === 'UNKNOWN') {
-                // Neither created nor refused. Keep the token: asking again returns the stored result.
-                showNotice(body.message, 'warning');
-                resetConfirmButton('Check again');
-                return;
-            }
-            groupToken = null;
-            groupTokenKey = null;
-            window.location.href = GS.ctx + '/group.jsp?id=' + encodeURIComponent(data.groupId);
-        }).catch(function (error) {
-            var outcome = error.data && error.data.outcome;
-            if (error.status === 400 || outcome === 'UNKNOWN_INVITEE') {
-                // Something to fix in the invitation: stay in the panel.
-                showGroupError(error.message);
-                resetConfirmButton();
-                groupEmails.focus();
-                return;
-            }
-            if (error.status === 409) {
-                // Refused for a clear reason (no table, you are booked then, ...). Show it and refresh the times.
-                groupToken = null;
-                groupTokenKey = null;
-                closeConfirm();
-                showNotice(error.message, 'error');
-                return search(lastSearch.date, lastSearch.guests);
-            }
-            // Not delivered (503) or no connection: nothing was held, keep the panel so the customer can try again.
-            showNotice(error.message, 'error');
-            resetConfirmButton('Try again');
-        });
-    }
-
     function confirmBooking() {
         if (!selection) { return; }
-        if (groupToggle.checked) {
-            confirmGroup();
-            return;
-        }
         var current = selection;
         setConfirmLoading(true);
 
@@ -533,16 +404,6 @@ document.addEventListener('DOMContentLoaded', function () {
             dateInput.value = addDays(localIso(new Date()), Number(chip.getAttribute('data-offset')));
             submitSearch();
         });
-    });
-
-    groupToggle.addEventListener('change', function () {
-        showGroupError('');
-        updateGroupUi();
-        if (groupToggle.checked) { groupEmails.focus(); }
-    });
-    groupEmails.addEventListener('input', function () {
-        showGroupError('');
-        updateGroupUi();
     });
 
     confirmButton.addEventListener('click', confirmBooking);

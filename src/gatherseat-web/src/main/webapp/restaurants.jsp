@@ -77,25 +77,9 @@
                     <dt>Time</dt><dd id="confirm-time"></dd>
                     <dt>Guests</dt><dd id="confirm-guests"></dd>
                 </dl>
-                <div class="group-box">
-                    <label class="check">
-                        <input type="checkbox" id="group-toggle">
-                        <span>Book for a group</span>
-                    </label>
-                    <div id="group-fields" class="stack" style="gap:8px" hidden>
-                        <div class="field">
-                            <label for="group-emails">Invite by email</label>
-                            <textarea id="group-emails" class="input" rows="3" autocomplete="off" spellcheck="false"
-                                      aria-describedby="group-count"
-                                      placeholder="friend@example.com, another@example.com"></textarea>
-                            <p id="group-count" class="hint" aria-live="polite"></p>
-                        </div>
-                        <p id="group-error" class="form-error" role="alert" hidden></p>
-                    </div>
-                </div>
                 <p class="next-step">
                     <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
-                    <span id="next-step-text">Your table is held as soon as you confirm. You can cancel any time from My bookings.</span>
+                    <span>Your table is held as soon as you confirm. You can cancel any time from My bookings.</span>
                 </p>
                 <div class="stack" style="gap:8px">
                     <button id="confirm-button" type="button" class="btn btn-block">Confirm booking</button>
@@ -107,6 +91,6 @@
 </main>
 
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261201a"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261129b"></script>
 </body>
 </html>

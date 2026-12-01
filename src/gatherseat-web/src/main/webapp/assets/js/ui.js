@@ -143,102 +143,36 @@
 
     // ---- notifications bell ----
 
-    // The server keeps the notifications (the booking and group procedures write them). The page polls the list
-    // while it is visible, shows the unread count on the bell, and marks the list read when the bell is opened.
+    var unread = 0;
 
-    var NOTIF_POLL_MS = 15000;
-    var NOTIF_TOASTS = { GROUP_INVITE: 1, GROUP_RESPONSE: 1, GROUP_CONFIRMED: 1, GROUP_CANCELLED: 1, GROUP_EXPIRED: 1 };
-    var notifTime = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    var notifItems = [];
-    var notifSeenId = null;      // newest id already shown; null until the first load (no toasts for old ones)
-    var notifTimer = null;
-
-    function renderNotifications(unread) {
+    function addNotification(text) {
         var list = document.getElementById('notif-list');
         var empty = document.getElementById('notif-empty');
         var count = document.getElementById('bell-count');
-        var bell = document.getElementById('bell');
+        var panel = document.getElementById('notif-panel');
         if (!list) { return; }
-        list.textContent = '';
-        notifItems.forEach(function (n) {
-            var li = document.createElement('li');
-            li.className = 'notif-item' + (n.read ? '' : ' is-unread');
-            var body = document.createElement(n.link ? 'a' : 'div');
-            if (n.link) { body.href = ctx + n.link; }
-            var text = document.createElement('span');
-            text.textContent = n.message;
-            var time = document.createElement('time');
-            time.className = 'muted';
-            time.dateTime = n.createdAt;
-            time.textContent = notifTime.format(new Date(n.createdAt));
-            body.appendChild(text);
-            body.appendChild(time);
-            if (!n.read) {
-                var flag = document.createElement('span');
-                flag.className = 'visually-hidden';
-                flag.textContent = 'Unread. ';
-                li.appendChild(flag);
-            }
-            li.appendChild(body);
-            list.appendChild(li);
-        });
-        if (empty) { empty.hidden = notifItems.length > 0; }
-        if (count) {
+        var item = document.createElement('li');
+        item.textContent = text;
+        list.insertBefore(item, list.firstChild);
+        if (empty) { empty.hidden = true; }
+        if (count && panel && panel.hidden) {
+            unread += 1;
             count.textContent = unread > 9 ? '9+' : String(unread);
-            count.hidden = unread === 0;
-        }
-        if (bell) {
-            bell.setAttribute('aria-label', unread > 0 ? 'Notifications, ' + unread + ' unread' : 'Notifications');
+            count.hidden = false;
         }
     }
 
-    function refreshNotifications() {
-        if (!window.GS) { return Promise.resolve(); }
-        return GS.api('/api/notifications').then(function (body) {
-            var items = body.data.items || [];
-            var newest = items.length ? items[0].id : 0;
-            // Tell about what arrived since the last look (not on the first load, and not about our own actions).
-            if (notifSeenId !== null) {
-                items.filter(function (n) { return !n.read && n.id > notifSeenId && NOTIF_TOASTS[n.type]; })
-                    .reverse().slice(-3)
-                    .forEach(function (n) { toast(n.message, 'info', n.link ? { href: n.link, text: 'Open' } : null); });
-            }
-            notifSeenId = Math.max(notifSeenId || 0, newest);
-            notifItems = items;
-            renderNotifications(body.data.unread);
-        }).catch(function () { /* the bell keeps what it had; the next poll tries again */ });
-    }
-
-    function markNotificationsRead() {
-        if (!window.GS || notifItems.length === 0 || notifItems[0].read) { return; }
-        var upTo = notifItems[0].id;
-        // The list on screen keeps its unread markers until the next refresh; the count clears at once.
-        renderNotifications(0);
-        GS.api('/api/notifications', { method: 'POST', body: { upTo: upTo } })
-            .catch(refreshNotifications);      // if it failed, show the true count again
-    }
-
-    function onBellOpen() {
-        refreshNotifications().then(markNotificationsRead);
-    }
-
-    function startNotificationPolling() {
-        if (!document.getElementById('bell')) { return; }
-        function schedule() {
-            clearTimeout(notifTimer);
-            if (!document.hidden) { notifTimer = setTimeout(function () { refreshNotifications().then(schedule); }, NOTIF_POLL_MS); }
-        }
-        document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) { refreshNotifications().then(schedule); } else { clearTimeout(notifTimer); }
-        });
-        refreshNotifications().then(schedule);
+    function clearUnread() {
+        unread = 0;
+        var count = document.getElementById('bell-count');
+        if (count) { count.hidden = true; }
     }
 
     // ---- start ----
 
     document.addEventListener('DOMContentLoaded', function () {
         popover('user-btn', 'user-menu');
-        popover('bell', 'notif-panel', onBellOpen);
+        popover('bell', 'notif-panel', clearUnread);
         document.addEventListener('click', closeAll);
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
@@ -263,11 +197,13 @@
             });
         }
 
-        startNotificationPolling();
-
-        // A live "notification" event (once the event bridge exists) just makes the bell look sooner.
+        // Live events: show them in the bell. Every typed message with text is listed.
         if (typeof GSEvents !== 'undefined') {
-            GSEvents.on('notification', function () { refreshNotifications(); });
+            ['notification', 'echo'].forEach(function (type) {
+                GSEvents.on(type, function (message) {
+                    if (message && message.message) { addNotification(message.message); }
+                });
+            });
         }
     });
 

@@ -21,36 +21,6 @@
       "restaurant_id": 1,
       "slot_id": 1,
       "reservation_id": 1
-    },
-    "group_create": {
-      "request_id": "gcreate-<customer id>-<token>",
-      "operation": "group_create",
-      "actor_id": 1,
-      "restaurant_id": 1,
-      "slot_id": 1,
-      "invitees": ["bob@example.com", "carol@example.com"]
-    },
-    "group_respond": {
-      "request_id": "grespond-<group id>-<customer id>-<token>",
-      "operation": "group_respond",
-      "actor_id": 2,
-      "restaurant_id": 1,
-      "group_id": 1,
-      "response": "accept"
-    },
-    "group_confirm": {
-      "request_id": "gconfirm-<group id>-<customer id>-<token>",
-      "operation": "group_confirm",
-      "actor_id": 1,
-      "restaurant_id": 1,
-      "group_id": 1
-    },
-    "group_cancel": {
-      "request_id": "gcancel-<group id>-<customer id>-<token>",
-      "operation": "group_cancel",
-      "actor_id": 1,
-      "restaurant_id": 1,
-      "group_id": 1
     }
   },
   "reply_example": {
@@ -107,44 +77,6 @@
         "message": "Reservation not found or access denied"
       }
     },
-    "group_create": {
-      "GROUP_CREATED": {
-        "request_id": "gcreate-1-token",
-        "code": "GROUP_CREATED",
-        "group_id": 1,
-        "table_id": 1,
-        "deadline_at": "2030-01-01T12:15:00"
-      },
-      "refusals": ["UNKNOWN_INVITEE", "SLOT_UNAVAILABLE", "MEMBER_SLOT_CONFLICT", "NO_TABLE", "CONFLICT", "REJECTED"]
-    },
-    "group_respond": {
-      "RESPONDED": {
-        "request_id": "grespond-1-2-token",
-        "code": "RESPONDED",
-        "group_id": 1,
-        "response": "ACCEPTED"
-      },
-      "refusals": ["NOT_INVITED", "GROUP_CLOSED", "GROUP_EXPIRED", "MEMBER_SLOT_CONFLICT", "REJECTED"]
-    },
-    "group_confirm": {
-      "GROUP_CONFIRMED": {
-        "request_id": "gconfirm-1-1-token",
-        "code": "GROUP_CONFIRMED",
-        "group_id": 1,
-        "reservation_id": 1,
-        "table_id": 1,
-        "guests": 3
-      },
-      "refusals": ["NOT_ORGANIZER", "GROUP_CLOSED", "GROUP_EXPIRED", "MEMBER_SLOT_CONFLICT", "REJECTED"]
-    },
-    "group_cancel": {
-      "GROUP_CANCELLED": {
-        "request_id": "gcancel-1-1-token",
-        "code": "GROUP_CANCELLED",
-        "group_id": 1
-      },
-      "refusals": ["NOT_ORGANIZER", "GROUP_CLOSED", "REJECTED"]
-    },
     "any": {
       "UNSUPPORTED": {
         "request_id": "unique-request-id",
@@ -156,10 +88,6 @@
   "notes": [
     "A command is delivered to the queue of its restaurant; a command whose restaurant_id differs from the queue's restaurant is REJECTED.",
     "Repeating a book command with the same request_id returns the stored result and never books twice.",
-    "A timeout on the caller's side means the outcome is unknown: retry with the same request_id.",
-    "group_create holds the smallest free table that fits invitees + 1 until deadline_at (15 minutes); invitees are registered customers' emails (trimmed, lower-case, sorted), and membership is fixed afterwards.",
-    "group_confirm turns the hold into one reservation owned by the organizer, sized to the accepted headcount; repeating it (even with another request_id) returns the same reservation.",
-    "A hold nobody confirmed expires at its deadline. Expiry is not a command: the worker's sweeper expires it from the database, so deadlines survive a restart.",
-    "Cancelling the confirmed reservation with the cancel command also cancels the group and frees its members."
+    "A timeout on the caller's side means the outcome is unknown: retry with the same request_id."
   ]
 }

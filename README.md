@@ -293,10 +293,6 @@ docker compose exec -T mysql sh -c 'mysql -u gatherseat -p"$MYSQL_PASSWORD" gath
   < db/migrations/001_add_password_hash.sql
 ```
 
-**2b. Group booking tables and notifications (existing databases)**
-
-`db/gatherseat_schema.sql` creates the group tables and the `notification` table, and `db/booking_commands.sql` holds the procedures that write notifications. There is no separate migration for them: on an older volume, recreate it (`docker compose down -v`, then `up`), or apply the new tables from the schema file by hand and re-run `booking_commands.sql` as the MySQL root user from the repository root.
-
 **3. Create the RabbitMQ exchanges and queues (optional)**
 
 The Erlang worker declares its own exchange and queues when it starts, so this step is only needed to prepare the broker without the worker:

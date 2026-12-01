@@ -55,7 +55,7 @@ Browser ──HTTP──▶ Java / Tomcat 11 (gatherseat-web :8080)
 - **Erlang (`erlang-worker`):** OTP 29 release (`gatherseat_worker`) supervising one `gw_consumer` per restaurant ID (`GATHERSEAT_RESTAURANT_IDS`), executing MySQL stored procedures (`book_table`, `cancel_booking`), replying to `reply_to`, and serving `GET /health` on port `8090`.
 - **MySQL (`mysql`):** Authoritative InnoDB state, enforcing table/slot uniqueness (`uq_table_slot`), single-active-booking-per-member-per-slot (`uq_member_slot_active`), and request-ID idempotency (`command_result`).
 
-> **Current scope note:** Ordinary bookings, cancellations, login/registration, availability search, and My Bookings are implemented and containerized. On the WebSocket layer, `EventEndpoint` (`/ws/events`), `GSEvents` (`gs-events.js`), and `GSEvents.connect()` on the restaurants page are implemented, but `EventEndpoint.broadcast(...)` is not yet wired to a RabbitMQ event consumer, there is no `gatherseat.events.v1` outbox publisher in Erlang or outbox table in MySQL, and `my-bookings.js` does not subscribe to live events. Group bookings (create, respond, confirm, cancel, expiry sweep) are implemented; waiting lists and manager dashboard tools (`staff/home.jsp`) are not yet implemented.
+> **Current scope note:** Ordinary bookings, cancellations, login/registration, availability search, and My Bookings are implemented and containerized. On the WebSocket layer, `EventEndpoint` (`/ws/events`), `GSEvents` (`gs-events.js`), and `GSEvents.connect()` on the restaurants page are implemented, but `EventEndpoint.broadcast(...)` is not yet wired to a RabbitMQ event consumer, there is no `gatherseat.events.v1` outbox publisher in Erlang or outbox table in MySQL, and `my-bookings.js` does not subscribe to live events. Group bookings, waiting lists, and manager dashboard tools (`staff/home.jsp`) are not yet implemented.
 
 ---
 
@@ -287,9 +287,7 @@ When `erlang-worker` starts, `gw_consumer.erl` automatically declares:
   - 5 dining tables (Pisa: capacities `2, 4, 6, 2`; London: capacity `4`)
   - 2 fixed slots (`2026-12-01`) plus 14 days of lunch (`12:00–14:00`) and dinner (`19:00–21:00`, `21:00–23:00`) slots across both restaurants.
 - **`db/seed_demo_restaurants.sql`** (optional, **not** part of Compose init): destructively replaces bookings and the catalogue with 6 demo restaurants (IDs `1–6`) and 14 days of slots. Do not run it if you plan to run `tests/test_booking_rules.py`, which checks for `sample_data.sql`'s Pisa capacities `[2, 2, 4, 6]`.
-- **`db/migrations/` (`001` to `003`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
-- **Group booking data model (in `gatherseat_schema.sql`)**: only the tables (`group_booking`, `group_member`, `table_allocation.group_id`). No stored procedures or worker code write them yet (see `OUT_OF_SCOPE.md` G0).
-- **Notifications**: the `notification` table is in `gatherseat_schema.sql`. On an old volume, recreate it or add the table by hand, then run `booking_commands.sql` again as the MySQL root user (it drops and recreates its procedures, so running it again is safe).
+- **`db/migrations/` (`001`, `002`, `003`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
 
 ### 10.2 Authentication and Roles
 
@@ -325,8 +323,7 @@ Not yet verified in this run:
 - Live booking creation and cancellation mutations through the browser UI.
 - WebSocket connection and messaging in the containerized stack (no RabbitMQ outbox/event bridge is wired yet).
 - `tests/test_booking_rules.py`, `tests/test_concurrent_booking.py`, and `gw_crash_recovery_tests` against the 4-service Compose stack.
-- Group booking logic (stored procedures, worker handling, expiry): not implemented, see `OUT_OF_SCOPE.md` G0.
-- Waiting lists and manager dashboard tools (not yet implemented).
+- Group bookings, waiting lists, and manager dashboard tools (not yet implemented).
 
 ---
 

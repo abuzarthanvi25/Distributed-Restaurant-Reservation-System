@@ -21,11 +21,6 @@
     <p id="bookings-notice" class="notice" role="status" aria-live="polite" hidden></p>
     <p id="bookings-status" class="muted" aria-live="polite" hidden></p>
 
-    <section id="groups-section" class="stack" style="margin-bottom:var(--s6)" aria-labelledby="groups-title" hidden>
-        <h2 id="groups-title">Group bookings</h2>
-        <ul id="groups-list" class="booking-list"></ul>
-    </section>
-
     <div class="tabs" role="tablist" aria-label="Booking filter">
         <button type="button" role="tab" id="tab-upcoming" class="tab" aria-selected="true" aria-controls="bookings-list" data-tab="upcoming">
             Upcoming <span class="count" id="count-upcoming">0</span>
@@ -51,6 +46,6 @@
 </main>
 
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/my-bookings.js?v=20261201a"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/my-bookings.js?v=20261129b"></script>
 </body>
 </html>
