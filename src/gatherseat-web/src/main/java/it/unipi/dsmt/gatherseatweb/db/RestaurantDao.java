@@ -40,10 +40,21 @@ public class RestaurantDao {
                        JOIN dining_table mt ON mt.id = m.table_id
                        WHERE m.customer_id = ? AND m.slot_id = ds.slot_id AND m.status = 'CONFIRMED'
                          AND mt.restaurant_id = r.id
+                   ) OR EXISTS (
+                       SELECT 1 FROM group_member gm
+                       JOIN group_booking g ON g.id = gm.group_id
+                       WHERE gm.user_id = ? AND gm.response = 'ACCEPTED' AND g.slot_id = ds.slot_id
+                         AND g.restaurant_id = r.id
+                         AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW()))
                    ) AS booked_here,
                    EXISTS (
                        SELECT 1 FROM reservation m
                        WHERE m.customer_id = ? AND m.slot_id = ds.slot_id AND m.status = 'CONFIRMED'
+                   ) OR EXISTS (
+                       SELECT 1 FROM group_member gm
+                       JOIN group_booking g ON g.id = gm.group_id
+                       WHERE gm.user_id = ? AND gm.response = 'ACCEPTED' AND g.slot_id = ds.slot_id
+                         AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW()))
                    ) AS booked_any
             FROM restaurant r
             LEFT JOIN (
@@ -90,8 +101,10 @@ public class RestaurantDao {
             ps.setInt(1, guests);
             ps.setLong(2, customerId);
             ps.setLong(3, customerId);
-            ps.setTimestamp(4, Timestamp.valueOf(date.atStartOfDay()));
-            ps.setTimestamp(5, Timestamp.valueOf(date.plusDays(1).atStartOfDay()));
+            ps.setLong(4, customerId);
+            ps.setLong(5, customerId);
+            ps.setTimestamp(6, Timestamp.valueOf(date.atStartOfDay()));
+            ps.setTimestamp(7, Timestamp.valueOf(date.plusDays(1).atStartOfDay()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     int largestTable = rs.getInt("largest_table");

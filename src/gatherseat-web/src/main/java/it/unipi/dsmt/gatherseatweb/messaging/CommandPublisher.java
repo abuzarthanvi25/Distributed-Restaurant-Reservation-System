@@ -141,7 +141,9 @@ public final class CommandPublisher {
             Long reservationId = obj.has("reservation_id") && !obj.get("reservation_id").isJsonNull()
                     ? obj.get("reservation_id").getAsLong() : null;
             return switch (code) {
-                case "CONFIRMED", "CANCELLED", "ALREADY_CANCELLED" -> CommandResult.success(code, reservationId);
+                case "CONFIRMED", "CANCELLED", "ALREADY_CANCELLED",
+                     "GROUP_CREATED", "RESPONDED", "GROUP_CONFIRMED", "GROUP_CANCELLED" ->
+                        CommandResult.success(code, reservationId, obj);
                 default -> CommandResult.rejected(code, message);
             };
         } catch (RuntimeException e) {
