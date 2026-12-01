@@ -192,8 +192,11 @@ proc: BEGIN
 
     -- one active booking per member and slot, across all restaurants
     IF v_outcome IS NULL THEN
-        -- counts CONFIRMED reservations and seats accepted in live groups (see group_commands.sql)
-        SET v_member_conflict = member_slot_busy(p_customer_id, p_slot_id, NULL);
+        SELECT COUNT(*) INTO v_member_conflict
+        FROM reservation
+        WHERE customer_id = p_customer_id
+          AND slot_id = p_slot_id
+          AND status = 'CONFIRMED';
 
         IF v_member_conflict > 0 THEN
             SET v_outcome = 'MEMBER_SLOT_CONFLICT';
@@ -281,7 +284,6 @@ CREATE PROCEDURE cancel_booking(
 BEGIN
     DECLARE v_status VARCHAR(20) DEFAULT NULL;
     DECLARE v_reservation BIGINT DEFAULT NULL;
-    DECLARE v_group BIGINT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -320,20 +322,9 @@ BEGIN
         DELETE FROM table_allocation
         WHERE reservation_id = p_reservation_id;
 
-        -- cancelling a group's reservation cancels the group, which frees its members
-        UPDATE group_booking
-        SET status = 'CANCELLED'
-        WHERE reservation_id = p_reservation_id;
-
         CALL notify_user(p_customer_id, 'BOOKING_CANCELLED',
             CONCAT('Booking cancelled: ', describe_reservation(p_reservation_id), '.'),
             '/my-bookings.jsp');
-
-        SELECT id INTO v_group FROM group_booking WHERE reservation_id = p_reservation_id;
-        IF v_group IS NOT NULL THEN
-            CALL notify_group(v_group, p_customer_id, 'GROUP_CANCELLED',
-                CONCAT('The organizer cancelled the group booking: ', describe_reservation(p_reservation_id), '.'));
-        END IF;
 
         COMMIT;
         SELECT 'CANCELLED' AS result;
