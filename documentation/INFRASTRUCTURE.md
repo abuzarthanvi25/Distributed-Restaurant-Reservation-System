@@ -287,8 +287,8 @@ When `erlang-worker` starts, `gw_consumer.erl` automatically declares:
   - 5 dining tables (Pisa: capacities `2, 4, 6, 2`; London: capacity `4`)
   - 2 fixed slots (`2026-12-01`) plus 14 days of lunch (`12:00–14:00`) and dinner (`19:00–21:00`, `21:00–23:00`) slots across both restaurants.
 - **`db/seed_demo_restaurants.sql`** (optional, **not** part of Compose init): destructively replaces bookings and the catalogue with 6 demo restaurants (IDs `1–6`) and 14 days of slots. Do not run it if you plan to run `tests/test_booking_rules.py`, which checks for `sample_data.sql`'s Pisa capacities `[2, 2, 4, 6]`.
-- **`db/migrations/` (`001`, `002`, `003`, `004`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
-- **`db/group_commands.sql`** (Compose init `03_group_commands.sql`): the group procedures and `member_slot_busy`. On an old volume, run `004_group_booking.sql`, then `booking_commands.sql`, then `group_commands.sql` as the MySQL root user (the header of the migration has the commands). Both command files drop and recreate their procedures, so running them again is safe.
+- **`db/migrations/` (`001` to `005`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
+- **`db/group_commands.sql`** (Compose init `03_group_commands.sql`): the group procedures and `member_slot_busy`. On an old volume, run `004_group_booking.sql`, then `booking_commands.sql`, then `group_commands.sql` as the MySQL root user (the header of the migration has the commands). Both command files drop and recreate their procedures, so running them again is safe. Notifications (`notification` table, written by these procedures) need `005_notifications.sql` first on an old volume, then the same two command files again.
 
 ### 10.2 Authentication and Roles
 

@@ -78,6 +78,14 @@ The UI is deliberately minimal: server-rendered JSP, one stylesheet (`assets/css
 - **Same retry rules as bookings.** Every action has a token. An unknown outcome keeps it, so "Check again" repeats the same request. The create token also depends on the invitees, because the same token with different people would be refused.
 - **Polling.** The group page reloads every 4 seconds while pending and stops once the group is decided.
 
+## Notifications (December 2026)
+
+- **The bell is the one place.** It shows the number of unread notifications (9+ above nine) and its label says so for screen readers ("Notifications, 3 unread"). The panel lists the 20 newest with the time, and each one links to where you act (My bookings or the group page).
+- **Unread is a left border, a stronger weight and a hidden "Unread." for screen readers**, not colour alone.
+- **Opening the bell clears the count at once** but keeps the unread markers while the panel is open, so you can see which ones were new. They disappear at the next refresh.
+- **Toasts only for what other people did** (invitation, an answer, group confirmed, cancelled or expired). A booking you just made or cancelled already shows its own message, so a second toast would repeat it. Not more than three toasts per refresh, and none on page load.
+- **Quiet when nothing happens:** polling stops while the tab is hidden and restarts when it is shown. If the server cannot be reached, the bell keeps what it had.
+
 ## UI revamp (November 2026)
 
 - **Design system:** one hand-written stylesheet (`assets/css/gs.css`) with tokens (colour, spacing, radius, elevation), light and dark themes (system preference, manual toggle saved in `localStorage`), and a self-hosted Inter font. No framework and no build step.

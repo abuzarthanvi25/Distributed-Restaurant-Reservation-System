@@ -37,6 +37,12 @@ GatherSeat is a distributed restaurant reservation system. It supports ordinary 
 - Cancelling a confirmed group's reservation (`cancel_booking`) also cancels the group and frees its members.
 - Commands: `group_create`, `group_respond`, `group_confirm`, `group_cancel` (see `messaging/contract.json`). Tables: `group_booking`, `group_member`. Schema change for old volumes: `db/migrations/004_group_booking.sql`.
 
+**Notifications (as built)**
+- The stored procedures insert a row in `notification` in the same transaction as the change they announce, so a notification exists exactly when the change committed. Refusals (rolled back) and replays of a stored result add none. The web app only lists them and marks them read (`/api/notifications`).
+- Who is told: the customer on `BOOKING_CONFIRMED` and `BOOKING_CANCELLED`; each invitee on `GROUP_INVITE`; the organizer on `GROUP_RESPONSE` (only when an answer changes); members who have not declined on `GROUP_CONFIRMED`, `GROUP_CANCELLED` (organizer cancels the pending group, or cancels the confirmed reservation) and `GROUP_EXPIRED` (the organizer too). Nobody is told about their own group action.
+- `notification.user_id` has no foreign key on purpose: the check would lock the user's row after the group row and could deadlock with a command that holds the user row (lock order: user, then group).
+- The bell polls every 15 seconds while the page is visible, shows the unread count, and marks the list read when opened. Schema change for old volumes: `db/migrations/005_notifications.sql`.
+
 ## Correctness requirements
 - No table is allocated twice for the same slot.
 - A member cannot have two active bookings at the same time, even across restaurants.

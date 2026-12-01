@@ -95,7 +95,7 @@ Found by reading `origin/mohamed/persistence-messaging` (not merged into this br
 
 | # | Item | Why skipped | Risk | Effort |
 |---|---|---|---|---|
-| G1 | **No push for group events.** The group page polls every 4 seconds while the group is pending. Invitees are not notified when they are invited, and the organizer is not notified when someone answers. `EventEndpoint.broadcast` is not wired to RabbitMQ yet (see the outbox work). | Needs the outbox and event bridge, which belong to the persistence-messaging task. | Low (a short delay, and invitees see the invitation on My bookings) | Medium |
+| G1 | **No push for group events.** The group page polls every 4 seconds while the group is pending, and the notification bell polls every 15 seconds (see "Notifications (N)"). `EventEndpoint.broadcast` is not wired to RabbitMQ yet (see the outbox work). | Needs the outbox and event bridge, which belong to the persistence-messaging task. | Low (a delay of up to 15 seconds) | Medium |
 | G2 | **Members cannot leave after confirmation.** Only the organizer can cancel, which cancels the whole group. | Not required by the project rules. | Low | Small to medium |
 | G3 | **The table is not re-picked when people decline.** A group of 6 where 4 decline keeps the 6-seater. | Avoids a re-allocation race. The docs fix membership during the hold. | Low (a bigger table than needed) | Medium |
 | G4 | **Invitees are found by exact email only.** There is no user search and no invitations to people who have no account. | A user search endpoint leaks who has an account. | None | Medium |
@@ -103,6 +103,18 @@ Found by reading `origin/mohamed/persistence-messaging` (not merged into this br
 | G6 | **Expiry is checked every 5 seconds** (`gw_expiry`). A hold stays in `table_allocation` up to about 5 seconds after its deadline. Confirm, respond and the group page already treat it as expired, and `book_table` already counts the organizer as free again, but its table stays unavailable until the sweep. | A sweep is simpler than a timer per group and survives restarts. | Low | Small: sweep more often, or release in `book_table` |
 | G7 | **`member_slot_busy` is a stored function** and needs `READS SQL DATA`. If the MySQL server runs with binary logging and an account without SUPER creates it, MySQL may refuse unless `log_bin_trust_function_creators` is on. The Docker init scripts run as root, so this does not occur there. | One shared rule for four procedures. | Low | Small |
 | G8 | **No Erlang test against a real database for group commands.** The handlers and the sweep are unit tested with fake database functions. The procedures are tested in `tests/test_group_booking.py`. The full path (web, RabbitMQ, worker, MySQL) was not run in the browser in this task. | Needs the whole Compose stack with the new migration. | Medium (integration surprises) | Small |
+
+## Notifications (N)
+
+| # | Item | Why skipped | Risk | Effort |
+|---|---|---|---|---|
+| N1 | **Polling, not push.** The bell asks the server every 15 seconds while the page is visible (and when the bell is opened or the tab becomes visible again). A notification can take up to that long to show. A toast appears for notifications about other people's actions (invitations, answers, group outcomes), not for booking confirmations and cancellations, because the page that caused those already says so. | The event bridge (`gatherseat.events.v1`, outbox) is not built. When it is, a `notification` WebSocket event already makes the bell refresh at once. | Low | Medium |
+| N2 | **No email or other channels.** In-app only. | Not required by the project. | None | Medium |
+| N3 | **Only the 20 newest notifications are shown, and nothing is ever deleted.** The table grows. | Keeps the feature small. | Low | Small: a purge job, or paging |
+| N4 | **Marking read is written by the web app** (`NotificationDao.markRead`), while every booking and group change goes through the worker. It is personal display state and safe to repeat. | Sending it through RabbitMQ would add a failure mode to a click on the bell. | None | Small |
+| N5 | **No foreign key on `notification.user_id`.** A foreign key made the group procedures deadlock (shared lock on the user row after the group row). Notifications of a deleted user would stay. Users are never deleted today. | Lock order is more important. | None | Small |
+| N6 | **Managers have a bell but get no notifications.** Nothing is addressed to managers yet. | No manager features exist yet. | None | Small |
+| N7 | **Texts are English and built in SQL**, with the restaurant name and the slot time in the database's time zone. | Keeps the rule "written in the same transaction" simple. | Low (time zone differences between database and browser are not corrected) | Medium |
 
 ## Erlang worker in Docker and the health API (M7)
 
