@@ -27,6 +27,9 @@ GatherSeat is a distributed restaurant reservation system. It supports ordinary 
 - A released table goes to the earliest compatible waiting-list entry.
 
 **Group bookings (as built)**
+
+> **Status: the SQL and Erlang logic are stubs.** The schema (`group_booking`, `group_member`, `table_allocation.group_id`), the Java layer (`/api/groups`, `GroupDao`, request parsers) and the UI (booking panel option, `group.jsp`, My bookings section) are in place. The procedures in `db/group_commands.sql`, the worker's `gw_group` and `gw_expiry` and the group wrappers in `gw_db` refuse every group command (REJECTED, "Group bookings are not implemented") and sweep nothing. The rules below are the design the rest assumes. The full previous implementation is in git history (`01d36ea`, `cdbf7b3`, `3048b08`). `book_table` and `cancel_booking` have no group logic at the moment.
+
 - The organizer picks a restaurant and slot and invites other registered customers by email. Creating the group holds the smallest free table that fits invitees + 1 (`table_allocation` row with `group_id`, so a hold and a booking can never overlap).
 - The hold lasts 15 minutes (`create_group`, constant `c_hold_minutes`). Invitees accept or decline. The organizer confirms, or cancels and releases the table. Nobody else can confirm.
 - Confirming turns the hold into one `reservation` owned by the organizer, with `guests` equal to the accepted headcount (organizer included). Members who did not accept are left out. The table is sized at creation and is not re-picked.
