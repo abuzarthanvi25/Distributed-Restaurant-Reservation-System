@@ -48,6 +48,13 @@ class AccessPolicyTest {
     }
 
     @Test
+    void notificationsAreForAnySignedInUser() {
+        assertEquals(UNAUTHENTICATED, AccessPolicy.decide("/api/notifications", null));
+        assertEquals(ALLOW, AccessPolicy.decide("/api/notifications", customer));
+        assertEquals(ALLOW, AccessPolicy.decide("/api/notifications", manager));
+    }
+
+    @Test
     void pathCaseCannotBypassTheRules() {
         assertEquals(FORBIDDEN, AccessPolicy.decide("/STAFF/home.jsp", customer));
         assertEquals(FORBIDDEN, AccessPolicy.decide("/API/Availability", manager));
