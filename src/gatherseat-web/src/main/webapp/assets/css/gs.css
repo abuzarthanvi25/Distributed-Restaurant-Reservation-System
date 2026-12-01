@@ -549,6 +549,33 @@ dialog.dialog::backdrop { background: var(--overlay); }
 .soon-grid .card { display: grid; gap: var(--s2); padding: var(--s5); }
 .soon-grid .card .icon { color: var(--brand-600); width: 28px; height: 28px; }
 
+/* ---------- 10b. Group bookings ---------- */
+textarea.input { padding: var(--s2) var(--s3); min-height: 88px; resize: vertical; line-height: 1.4; }
+textarea.input:hover { border-color: var(--muted); }
+textarea.input:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+textarea.input[aria-invalid="true"] { border-color: var(--danger); }
+.input::placeholder { color: var(--muted); }
+
+.group-box { display: grid; gap: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.check { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 600; cursor: pointer; min-height: 44px; }
+.check input { width: 20px; height: 20px; accent-color: var(--brand-600); flex: none; }
+.check input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.group-page { display: grid; gap: var(--s5); max-width: 720px; }
+.group-head { display: grid; gap: var(--s3); padding: var(--s5); }
+.group-head-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.group-head h2 { overflow-wrap: anywhere; }
+.countdown { display: inline-flex; align-items: center; gap: var(--s2); font-variant-numeric: tabular-nums; font-weight: 700; }
+.countdown .icon { width: 18px; height: 18px; }
+.members { list-style: none; margin: 0; padding: 0; display: grid; }
+.member { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--border); }
+.member:first-child { border-top: 0; }
+.member-info { display: grid; min-width: 0; flex: 1; }
+.member-info strong { overflow-wrap: anywhere; }
+.member-info .muted { font-size: 0.8125rem; overflow-wrap: anywhere; }
+.group-actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.group-card .booking-info .badge { justify-self: start; }
+
 /* ---------- 11. Motion ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { to { background-position: -200% 0; } }
