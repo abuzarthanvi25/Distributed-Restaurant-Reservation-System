@@ -27,6 +27,32 @@ class CommandPublisherReplyTest {
     }
 
     @Test
+    void groupCommandsAreSuccessesAndKeepTheirReply() {
+        for (String code : new String[]{"GROUP_CREATED", "RESPONDED", "GROUP_CONFIRMED", "GROUP_CANCELLED"}) {
+            CommandResult result = CommandPublisher.parseReply(
+                    "{\"request_id\":\"r\",\"code\":\"" + code + "\",\"group_id\":9,\"reservation_id\":31,"
+                            + "\"guests\":3,\"deadline_at\":\"2030-01-01T12:00:00\"}");
+            assertEquals(CommandResult.Kind.SUCCESS, result.kind(), code);
+            assertEquals(code, result.code());
+            assertEquals(9L, result.replyLong("group_id"));
+            assertEquals(31L, result.reservationId());
+            assertEquals(3L, result.replyLong("guests"));
+            assertEquals("2030-01-01T12:00:00", result.replyString("deadline_at"));
+            assertNull(result.replyLong("missing"));
+        }
+    }
+
+    @Test
+    void groupRefusalsKeepTheirCode() {
+        for (String code : new String[]{"UNKNOWN_INVITEE", "NOT_INVITED", "NOT_ORGANIZER", "GROUP_CLOSED",
+                "GROUP_EXPIRED"}) {
+            CommandResult result = CommandPublisher.parseReply("{\"request_id\":\"r\",\"code\":\"" + code + "\"}");
+            assertEquals(CommandResult.Kind.REJECTED, result.kind(), code);
+            assertEquals(code, result.code());
+        }
+    }
+
+    @Test
     void refusalsKeepTheirCode() {
         for (String code : new String[]{"NO_TABLE", "MEMBER_SLOT_CONFLICT", "SLOT_UNAVAILABLE", "CONFLICT",
                 "REJECTED", "UNSUPPORTED"}) {
