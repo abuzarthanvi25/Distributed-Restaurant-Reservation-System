@@ -123,6 +123,7 @@ class GroupBooking(unittest.TestCase):
         conn = connect()
         cur = conn.cursor()
         ids = ",".join(str(c) for c in cls.customers) or "0"
+        cur.execute(f"DELETE FROM notification WHERE user_id IN ({ids})")
         cur.execute(f"DELETE FROM command_result WHERE customer_id IN ({ids})")
         cur.execute(f"DELETE FROM table_allocation WHERE group_id IN "
                     f"(SELECT id FROM group_booking WHERE organizer_id IN ({ids}))")

@@ -1,6 +1,74 @@
 
 DELIMITER $$
 
+-- ---- notification helpers (used by the booking and group procedures) ----
+
+DROP FUNCTION IF EXISTS describe_slot$$
+
+-- "GatherSeat Pisa on Sat 5 Dec at 19:00", for notification texts.
+CREATE FUNCTION describe_slot(p_restaurant_id BIGINT, p_slot_id BIGINT)
+RETURNS VARCHAR(200)
+READS SQL DATA
+BEGIN
+    DECLARE v_text VARCHAR(200) DEFAULT NULL;
+
+    SELECT CONCAT(r.name, ' on ', DATE_FORMAT(s.starts_at, '%a %e %b'),
+                  ' at ', DATE_FORMAT(s.starts_at, '%H:%i'))
+    INTO v_text
+    FROM restaurant r, dining_slot s
+    WHERE r.id = p_restaurant_id AND s.id = p_slot_id;
+
+    RETURN COALESCE(v_text, 'your table');
+END$$
+
+DROP FUNCTION IF EXISTS describe_reservation$$
+
+CREATE FUNCTION describe_reservation(p_reservation_id BIGINT)
+RETURNS VARCHAR(200)
+READS SQL DATA
+BEGIN
+    DECLARE v_restaurant BIGINT DEFAULT NULL;
+    DECLARE v_slot BIGINT DEFAULT NULL;
+
+    SELECT t.restaurant_id, r.slot_id INTO v_restaurant, v_slot
+    FROM reservation r
+    JOIN dining_table t ON t.id = r.table_id
+    WHERE r.id = p_reservation_id;
+
+    RETURN describe_slot(v_restaurant, v_slot);
+END$$
+
+DROP PROCEDURE IF EXISTS notify_user$$
+
+CREATE PROCEDURE notify_user(
+    IN p_user_id BIGINT,
+    IN p_type VARCHAR(40),
+    IN p_message VARCHAR(300),
+    IN p_link VARCHAR(255)
+)
+BEGIN
+    INSERT INTO notification (user_id, type, message, link)
+    VALUES (p_user_id, p_type, p_message, p_link);
+END$$
+
+DROP PROCEDURE IF EXISTS notify_group$$
+
+-- Tells every member of a group who has not declined, except p_exclude_user (0 excludes nobody).
+CREATE PROCEDURE notify_group(
+    IN p_group_id BIGINT,
+    IN p_exclude_user BIGINT,
+    IN p_type VARCHAR(40),
+    IN p_message VARCHAR(300)
+)
+BEGIN
+    INSERT INTO notification (user_id, type, message, link)
+    SELECT m.user_id, p_type, p_message, CONCAT('/group.jsp?id=', p_group_id)
+    FROM group_member m
+    WHERE m.group_id = p_group_id
+      AND m.user_id <> p_exclude_user
+      AND m.response <> 'DECLINED';
+END$$
+
 DROP PROCEDURE IF EXISTS book_table$$
 
 -- Books the smallest free table that fits, for one customer, one restaurant and one slot.
@@ -175,6 +243,11 @@ proc: BEGIN
         v_reservation_id, v_table_id, p_slot_id
     );
 
+    CALL notify_user(p_customer_id, 'BOOKING_CONFIRMED',
+        CONCAT('Booking confirmed: ', describe_slot(p_restaurant_id, p_slot_id), ' for ', p_guests,
+               IF(p_guests = 1, ' guest.', ' guests.')),
+        '/my-bookings.jsp');
+
     UPDATE command_result
     SET result_code = 'CONFIRMED',
         reservation_id = v_reservation_id,
@@ -208,6 +281,7 @@ CREATE PROCEDURE cancel_booking(
 BEGIN
     DECLARE v_status VARCHAR(20) DEFAULT NULL;
     DECLARE v_reservation BIGINT DEFAULT NULL;
+    DECLARE v_group BIGINT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -250,6 +324,16 @@ BEGIN
         UPDATE group_booking
         SET status = 'CANCELLED'
         WHERE reservation_id = p_reservation_id;
+
+        CALL notify_user(p_customer_id, 'BOOKING_CANCELLED',
+            CONCAT('Booking cancelled: ', describe_reservation(p_reservation_id), '.'),
+            '/my-bookings.jsp');
+
+        SELECT id INTO v_group FROM group_booking WHERE reservation_id = p_reservation_id;
+        IF v_group IS NOT NULL THEN
+            CALL notify_group(v_group, p_customer_id, 'GROUP_CANCELLED',
+                CONCAT('The organizer cancelled the group booking: ', describe_reservation(p_reservation_id), '.'));
+        END IF;
 
         COMMIT;
         SELECT 'CANCELLED' AS result;

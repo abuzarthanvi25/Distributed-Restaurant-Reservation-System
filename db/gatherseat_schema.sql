@@ -118,3 +118,20 @@ CREATE TABLE IF NOT EXISTS command_result (
     FOREIGN KEY (customer_id) REFERENCES app_user(id),
     FOREIGN KEY (reservation_id) REFERENCES reservation(id)
 );
+
+-- In-app notifications. The booking and group procedures insert them in the same transaction as the change they
+-- announce, so a notification exists exactly when the change was committed. The web app only reads them and
+-- marks them read.
+-- user_id deliberately has NO foreign key: the check would lock the user's row (shared) while a group procedure
+-- already holds the group row, which breaks the lock order "user row first" and can deadlock with a command
+-- that holds the user row and waits for the group row.
+CREATE TABLE IF NOT EXISTS notification (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    type VARCHAR(40) NOT NULL,
+    message VARCHAR(300) NOT NULL,
+    link VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    read_at TIMESTAMP NULL,
+    KEY idx_notification_user (user_id, id)
+);

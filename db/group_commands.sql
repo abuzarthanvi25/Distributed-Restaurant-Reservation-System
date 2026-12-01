@@ -71,6 +71,7 @@ proc: BEGIN
     DECLARE c_hold_minutes INT DEFAULT 15;
     DECLARE v_locked_organizer BIGINT DEFAULT NULL;
     DECLARE v_organizer_email VARCHAR(255);
+    DECLARE v_organizer_name VARCHAR(100);
     DECLARE v_existing_customer BIGINT DEFAULT NULL;
     DECLARE v_existing_fingerprint CHAR(64);
     DECLARE v_existing_result VARCHAR(40);
@@ -122,7 +123,7 @@ proc: BEGIN
     START TRANSACTION;
 
     -- 1. lock the organizer
-    SELECT id, email INTO v_locked_organizer, v_organizer_email
+    SELECT id, email, name INTO v_locked_organizer, v_organizer_email, v_organizer_name
     FROM app_user
     WHERE id = p_organizer_id AND role = 'CUSTOMER'
     FOR UPDATE;
@@ -256,6 +257,11 @@ proc: BEGIN
     INSERT INTO table_allocation (group_id, table_id, slot_id)
     VALUES (v_group_id, v_table_id, p_slot_id);
 
+    -- every invitee is told (the organizer is the first member and already knows)
+    CALL notify_group(v_group_id, p_organizer_id, 'GROUP_INVITE',
+        CONCAT(v_organizer_name, ' invited you to ', describe_slot(p_restaurant_id, p_slot_id),
+               '. Answer within ', c_hold_minutes, ' minutes.'));
+
     UPDATE command_result
     SET result_code = 'GROUP_CREATED',
         result_payload = JSON_OBJECT(
@@ -293,6 +299,8 @@ proc: BEGIN
     DECLARE v_locked_user BIGINT DEFAULT NULL;
     DECLARE v_group BIGINT DEFAULT NULL;
     DECLARE v_organizer BIGINT;
+    DECLARE v_restaurant BIGINT;
+    DECLARE v_name VARCHAR(100);
     DECLARE v_slot BIGINT;
     DECLARE v_status VARCHAR(20);
     DECLARE v_deadline DATETIME;
@@ -328,8 +336,8 @@ proc: BEGIN
     END IF;
 
     -- 3. lock the group
-    SELECT id, organizer_id, slot_id, status, deadline_at
-    INTO v_group, v_organizer, v_slot, v_status, v_deadline
+    SELECT id, organizer_id, restaurant_id, slot_id, status, deadline_at
+    INTO v_group, v_organizer, v_restaurant, v_slot, v_status, v_deadline
     FROM group_booking
     WHERE id = p_group_id
     FOR UPDATE;
@@ -365,6 +373,15 @@ proc: BEGIN
     SET response = v_new, responded_at = NOW()
     WHERE group_id = p_group_id AND user_id = p_user_id;
 
+    -- tell the organizer, but only when the answer actually changed (a repeat is silent)
+    IF v_current <> v_new THEN
+        SELECT name INTO v_name FROM app_user WHERE id = p_user_id;
+        CALL notify_user(v_organizer, 'GROUP_RESPONSE',
+            CONCAT(v_name, IF(v_new = 'ACCEPTED', ' joined', ' declined'), ' your group at ',
+                   describe_slot(v_restaurant, v_slot), '.'),
+            CONCAT('/group.jsp?id=', p_group_id));
+    END IF;
+
     COMMIT;
 
     SELECT JSON_OBJECT(
@@ -397,6 +414,7 @@ proc: BEGIN
     DECLARE v_fingerprint CHAR(64);
     DECLARE v_group BIGINT DEFAULT NULL;
     DECLARE v_group_organizer BIGINT;
+    DECLARE v_restaurant BIGINT;
     DECLARE v_slot BIGINT;
     DECLARE v_table BIGINT;
     DECLARE v_status VARCHAR(20);
@@ -464,8 +482,8 @@ proc: BEGIN
     END IF;
 
     -- 3. lock the group: confirmation and expiry both decide here
-    SELECT id, organizer_id, slot_id, table_id, status, deadline_at, reservation_id
-    INTO v_group, v_group_organizer, v_slot, v_table, v_status, v_deadline, v_reservation
+    SELECT id, organizer_id, restaurant_id, slot_id, table_id, status, deadline_at, reservation_id
+    INTO v_group, v_group_organizer, v_restaurant, v_slot, v_table, v_status, v_deadline, v_reservation
     FROM group_booking
     WHERE id = p_group_id
     FOR UPDATE;
@@ -511,6 +529,9 @@ proc: BEGIN
     IF v_deadline <= NOW() THEN
         UPDATE group_booking SET status = 'EXPIRED' WHERE id = p_group_id;
         DELETE FROM table_allocation WHERE group_id = p_group_id;
+        CALL notify_group(p_group_id, 0, 'GROUP_EXPIRED',
+            CONCAT('The group at ', describe_slot(v_restaurant, v_slot),
+                   ' was not confirmed in time, so the table was released.'));
         SET v_payload = JSON_OBJECT('code', 'GROUP_EXPIRED');
         UPDATE command_result
         SET result_code = 'GROUP_EXPIRED', result_payload = v_payload
@@ -557,6 +578,10 @@ proc: BEGIN
     SET status = 'CONFIRMED', reservation_id = v_reservation
     WHERE id = p_group_id;
 
+    -- members who have not declined are told (the organizer just did it)
+    CALL notify_group(p_group_id, p_organizer_id, 'GROUP_CONFIRMED',
+        CONCAT('Group booking confirmed: ', describe_slot(v_restaurant, v_slot), '.'));
+
     SET v_payload = JSON_OBJECT(
         'code', 'GROUP_CONFIRMED',
         'group_id', p_group_id,
@@ -590,6 +615,8 @@ proc: BEGIN
     DECLARE v_locked_organizer BIGINT DEFAULT NULL;
     DECLARE v_group BIGINT DEFAULT NULL;
     DECLARE v_group_organizer BIGINT;
+    DECLARE v_restaurant BIGINT;
+    DECLARE v_slot BIGINT;
     DECLARE v_status VARCHAR(20);
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -615,8 +642,8 @@ proc: BEGIN
             SET MESSAGE_TEXT = 'Customer does not exist';
     END IF;
 
-    SELECT id, organizer_id, status
-    INTO v_group, v_group_organizer, v_status
+    SELECT id, organizer_id, restaurant_id, slot_id, status
+    INTO v_group, v_group_organizer, v_restaurant, v_slot, v_status
     FROM group_booking
     WHERE id = p_group_id
     FOR UPDATE;
@@ -641,6 +668,8 @@ proc: BEGIN
     IF v_status = 'PENDING' THEN
         UPDATE group_booking SET status = 'CANCELLED' WHERE id = p_group_id;
         DELETE FROM table_allocation WHERE group_id = p_group_id;
+        CALL notify_group(p_group_id, p_organizer_id, 'GROUP_CANCELLED',
+            CONCAT('The organizer cancelled the group at ', describe_slot(v_restaurant, v_slot), '.'));
     END IF;
 
     COMMIT;
@@ -658,6 +687,8 @@ CREATE PROCEDURE expire_group(
 )
 proc: BEGIN
     DECLARE v_group BIGINT DEFAULT NULL;
+    DECLARE v_restaurant BIGINT;
+    DECLARE v_slot BIGINT;
     DECLARE v_status VARCHAR(20);
     DECLARE v_deadline DATETIME;
 
@@ -674,8 +705,8 @@ proc: BEGIN
 
     START TRANSACTION;
 
-    SELECT id, status, deadline_at
-    INTO v_group, v_status, v_deadline
+    SELECT id, restaurant_id, slot_id, status, deadline_at
+    INTO v_group, v_restaurant, v_slot, v_status, v_deadline
     FROM group_booking
     WHERE id = p_group_id
     FOR UPDATE;
@@ -694,6 +725,9 @@ proc: BEGIN
 
     UPDATE group_booking SET status = 'EXPIRED' WHERE id = p_group_id;
     DELETE FROM table_allocation WHERE group_id = p_group_id;
+    CALL notify_group(p_group_id, 0, 'GROUP_EXPIRED',
+        CONCAT('The group at ', describe_slot(v_restaurant, v_slot),
+               ' was not confirmed in time, so the table was released.'));
 
     COMMIT;
 
