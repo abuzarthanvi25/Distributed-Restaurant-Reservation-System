@@ -3,6 +3,7 @@
 -module(gw_db).
 
 -export([connect/0, cancel_booking/3, book_table/6]).
+-export([execute/1, load/2, pending/1, expire/2]).
 
 %% Opens a MySQL connection linked to the calling process.
 connect() ->
@@ -54,3 +55,68 @@ decode_result(Json) when is_binary(Json) ->
     end;
 decode_result(Other) ->
     {error, {unexpected_result, Other}}.
+
+
+%% Group adapter contract is documented in GROUP_INTEGRATION.md. The procedure
+%% must commit changes, request result and outbox records in one transaction.
+execute(#{<<"operation">> := <<"group_create">>} = C) ->
+    Invites = iolist_to_binary(json:encode(maps:get(<<"invitees">>, C))),
+    group_call(<<"CALL group_create(?, ?, ?, ?, ?)">>,
+               [maps:get(<<"request_id">>, C), maps:get(<<"actor_id">>, C),
+                maps:get(<<"restaurant_id">>, C), maps:get(<<"slot_id">>, C), Invites]);
+execute(#{<<"operation">> := <<"group_respond">>} = C) ->
+    group_call(<<"CALL group_respond(?, ?, ?, ?, ?)">>,
+               [maps:get(<<"request_id">>, C), maps:get(<<"actor_id">>, C),
+                maps:get(<<"restaurant_id">>, C), maps:get(<<"group_id">>, C),
+                maps:get(<<"response">>, C)]);
+execute(#{<<"operation">> := Operation} = C) ->
+    Query = case Operation of
+        <<"group_confirm">> -> <<"CALL group_confirm(?, ?, ?, ?)">>;
+        <<"group_cancel">> -> <<"CALL group_cancel(?, ?, ?, ?)">>
+    end,
+    group_call(Query, [maps:get(<<"request_id">>, C), maps:get(<<"actor_id">>, C),
+                      maps:get(<<"restaurant_id">>, C), maps:get(<<"group_id">>, C)]).
+
+expire(Id, Restaurant) ->
+    group_call(<<"CALL group_expire(?, ?)">>, [Id, Restaurant]).
+
+load(Id, Restaurant) ->
+    with_group_db(fun(Conn) ->
+        Query = <<"SELECT status, GREATEST(0, TIMESTAMPDIFF(MICROSECOND, "
+                  "NOW(6), deadline_at) DIV 1000) FROM group_booking "
+                  "WHERE id = ? AND restaurant_id = ?">>,
+        case mysql:query(Conn, Query, [Id, Restaurant]) of
+            {ok, _, [[Status, Remaining]]} ->
+                {ok, #{status => Status, remaining_ms => Remaining}};
+            {ok, _, []} -> {error, not_found};
+            Other -> {error, {group_load, Other}}
+        end
+    end).
+
+pending(Restaurant) ->
+    with_group_db(fun(Conn) ->
+        case mysql:query(Conn, <<"SELECT id FROM group_booking "
+                                "WHERE restaurant_id = ? AND status = 'PENDING'">>, [Restaurant]) of
+            {ok, _, Rows} -> {ok, [Id || [Id] <- Rows]};
+            Other -> {error, {pending_groups, Other}}
+        end
+    end).
+
+group_call(Query, Args) ->
+    with_group_db(fun(Conn) ->
+        case mysql:query(Conn, Query, Args) of
+            {ok, _Columns, [[Json]]} -> decode_result(Json);
+            {ok, [{_Columns, [[Json]]} | _]} -> decode_result(Json);
+            {error, {_ErrNo, <<"45000">>, Message}} -> {rejected, Message};
+            Other -> {error, {group_procedure, Other}}
+        end
+    end).
+
+with_group_db(Fun) ->
+    try connect() of
+        {ok, Conn} ->
+            try Fun(Conn) after mysql:stop(Conn) end;
+        Error -> {error, {group_connect, Error}}
+    catch
+        Class:Reason -> {error, {Class, Reason}}
+    end.
