@@ -14,14 +14,13 @@
 %%   Handlers      #{cancel := CancelFun, book := BookFun}, see gw_cancel:handle/2 and gw_booking:handle/2
 -spec handle(binary(), integer(), map()) -> {reply, map()} | {retry, term()}.
 handle(Body, RestaurantId, Handlers) ->
-    try json:decode(Body) of
-        Command when is_map(Command) ->
-            route(Command, RestaurantId, Handlers);
-        _ ->
-            {reply, rejected(null, <<"Command must be a JSON object">>)}
-    catch
-        _:_ ->
-            {reply, rejected(null, <<"Malformed JSON">>)}
+    Decoded = try json:decode(Body)
+              catch _:_ -> malformed_json
+              end,
+    case Decoded of
+        Command when is_map(Command) -> route(Command, RestaurantId, Handlers);
+        malformed_json -> {reply, rejected(null, <<"Malformed JSON">>)};
+        _ -> {reply, rejected(null, <<"Command must be a JSON object">>)}
     end.
 
 route(Command, RestaurantId, Handlers) ->
@@ -34,6 +33,12 @@ route(Command, RestaurantId, Handlers) ->
             case maps:get(<<"operation">>, Command, null) of
                 <<"cancel">> -> gw_cancel:handle(Command, maps:get(cancel, Handlers));
                 <<"book">> -> gw_booking:handle(Command, maps:get(book, Handlers));
+                Operation when Operation =:= <<"group_create">>;
+                               Operation =:= <<"group_respond">>;
+                               Operation =:= <<"group_confirm">>;
+                               Operation =:= <<"group_cancel">> ->
+                    Group = maps:get(group, Handlers, fun gw_groups:handle/1),
+                    Group(Command);
                 null -> {reply, unsupported(RequestId, <<"Missing operation">>)};
                 Operation when is_binary(Operation) ->
                     {reply, unsupported(RequestId, <<"Unsupported operation: ", Operation/binary>>)};
