@@ -54,3 +54,17 @@ retry_is_passed_through_test() ->
                 book => fun(_, _, _, _, _) -> {error, down} end},
     ?assertEqual({retry, down}, gw_dispatch:handle(body(book_command()), 1, Failing)),
     ?assertEqual({retry, down}, gw_dispatch:handle(body(cancel_command()), 1, Failing)).
+
+routes_group_commands_test() ->
+    Group = fun(C) -> {reply, #{<<"code">> => <<"GROUP_CREATED">>,
+                              <<"request_id">> => maps:get(<<"request_id">>, C)}} end,
+    lists:foreach(fun(Op) ->
+        C = (book_command())#{<<"operation">> => Op},
+        ?assertEqual(<<"GROUP_CREATED">>, code(gw_dispatch:handle(body(C), 1, #{group => Group}))),
+        ?assertEqual(<<"REJECTED">>, code(gw_dispatch:handle(body(C), 2, #{group => Group})))
+    end, [<<"group_create">>, <<"group_respond">>, <<"group_confirm">>, <<"group_cancel">>]).
+
+handler_failure_is_not_malformed_json_test() ->
+    H = #{group => fun(_) -> error(database_connection_lost) end},
+    C = (book_command())#{<<"operation">> => <<"group_create">>},
+    ?assertError(database_connection_lost, gw_dispatch:handle(body(C), 1, H)).
