@@ -11,6 +11,8 @@
 %%   src/dispatch/  gw_dispatch          decodes a message and routes it by `operation`
 %%   src/cancel/    gw_cancel            pure handling of the `cancel` command
 %%   src/booking/   gw_booking           pure handling of the `book` command
+%%   src/group/     gw_groups, gw_group, gw_group_sup, gw_group_recovery
+%%                  supervised group lifecycles and persisted deadline recovery
 %%   src/db/        gw_db                MySQL access (stored procedures)
 %%   src/health/    gw_health            status report (workers, nodes, connections, restarts)
 %%                  gw_health_http       tiny HTTP server that serves the report on GET /health
@@ -44,6 +46,8 @@ start_link() ->
 init([]) ->
     Children = [
         gw_restart_log:child_spec(),
+        gw_group_sup:child_spec(),
+        gw_group_recovery:child_spec(),
         gw_consumer_sup:child_spec(),
         gw_health_http:child_spec()
     ],

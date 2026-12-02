@@ -206,3 +206,8 @@ Add it to `rebar.config`, then run `rebar3 upgrade <name>` (or `rebar3 get-deps`
 `compose.yaml` sets the host names for the Docker network (`mysql`, `rabbitmq`, port 3306).
 
 Note: `amqp_client` older than 4.3 does not compile on OTP 29 (`street-address` macro), hence the pin.
+
+## Group lifecycle
+
+See [GROUP_INTEGRATION.md](GROUP_INTEGRATION.md) for the group state machine,
+Java-compatible commands, SQL adapter handoff, tests and remaining integration dependency.

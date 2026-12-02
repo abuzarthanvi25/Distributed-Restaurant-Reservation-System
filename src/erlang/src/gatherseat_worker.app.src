@@ -1,7 +1,7 @@
 {application, gatherseat_worker,
  [{description, "GatherSeat reservation worker (RabbitMQ consumer, MySQL, health endpoint)"},
   {vsn, "0.1.0"},
-  {registered, [gatherseat_worker, gw_restart_log, gw_consumer_sup, gw_health_http]},
+  {registered, [gatherseat_worker, gw_restart_log, gw_consumer_sup, gw_group_sup, gw_group_recovery, gw_health_http]},
   {mod, {gatherseat_worker, []}},
   {applications, [kernel, stdlib, sasl, crypto, ssl, amqp_client, mysql]},
   {env, []}]}.
