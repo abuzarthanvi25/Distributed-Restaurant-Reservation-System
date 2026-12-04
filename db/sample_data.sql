@@ -2,7 +2,8 @@
 INSERT INTO app_user (id, name, email, password_hash, role) VALUES
 (1, 'Customer One', 'customer1@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'CUSTOMER'),
 (2, 'Customer Two', 'customer2@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'CUSTOMER'),
-(3, 'Restaurant Manager', 'manager@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'MANAGER');
+(3, 'Restaurant Manager', 'manager@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'MANAGER'),
+(4, 'Customer Three', 'customer3@gatherseat.test', '$2a$12$o3P1qRsneeGnUX/qi20H6.KiCG8HfvbA1YnZPOPMFCP7r1E1SAiUK', 'CUSTOMER');
 
 INSERT INTO restaurant (id, name, city) VALUES
 (1, 'GatherSeat Pisa', 'Pisa'),

@@ -47,22 +47,70 @@ CREATE TABLE IF NOT EXISTS reservation (
     CHECK (guests > 0)
 );
 
-CREATE TABLE IF NOT EXISTS table_allocation (
-    reservation_id BIGINT PRIMARY KEY,
-    table_id BIGINT NOT NULL,
-    slot_id BIGINT NOT NULL,
-    FOREIGN KEY (reservation_id) REFERENCES reservation(id),
-    FOREIGN KEY (table_id) REFERENCES dining_table(id),
-    FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
-    UNIQUE KEY uq_table_slot (table_id, slot_id)
-);
-
 CREATE TABLE IF NOT EXISTS restaurant_slot (
     restaurant_id BIGINT NOT NULL,
     slot_id BIGINT NOT NULL,
     PRIMARY KEY (restaurant_id, slot_id),
     FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
     FOREIGN KEY (slot_id) REFERENCES dining_slot(id)
+);
+
+CREATE TABLE IF NOT EXISTS group_booking (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    request_id VARCHAR(100) NOT NULL UNIQUE,
+    restaurant_id BIGINT NOT NULL,
+    slot_id BIGINT NOT NULL,
+    organizer_id BIGINT NOT NULL,
+    table_id BIGINT NOT NULL,
+    guests INT NOT NULL,
+    status ENUM('PENDING', 'CONFIRMED', 'CANCELLED', 'EXPIRED') NOT NULL DEFAULT 'PENDING',
+    deadline_at DATETIME(6) NOT NULL,
+    reservation_id BIGINT NULL UNIQUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (restaurant_id, slot_id) REFERENCES restaurant_slot(restaurant_id, slot_id),
+    FOREIGN KEY (organizer_id) REFERENCES app_user(id),
+    FOREIGN KEY (table_id) REFERENCES dining_table(id),
+    FOREIGN KEY (reservation_id) REFERENCES reservation(id),
+    INDEX idx_group_restaurant_status (restaurant_id, status),
+    CHECK (guests > 0)
+);
+
+CREATE TABLE IF NOT EXISTS group_member (
+    group_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    response ENUM('INVITED', 'ACCEPTED', 'DECLINED') NOT NULL DEFAULT 'INVITED',
+    responded_at DATETIME(6) NULL,
+    PRIMARY KEY (group_id, user_id),
+    FOREIGN KEY (group_id) REFERENCES group_booking(id),
+    FOREIGN KEY (user_id) REFERENCES app_user(id),
+    INDEX idx_group_member_user_resp (user_id, response)
+);
+
+CREATE TABLE IF NOT EXISTS table_allocation (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservation_id BIGINT NULL UNIQUE,
+    group_id BIGINT NULL UNIQUE,
+    table_id BIGINT NOT NULL,
+    slot_id BIGINT NOT NULL,
+    FOREIGN KEY (reservation_id) REFERENCES reservation(id),
+    FOREIGN KEY (group_id) REFERENCES group_booking(id),
+    FOREIGN KEY (table_id) REFERENCES dining_table(id),
+    FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
+    UNIQUE KEY uq_table_slot (table_id, slot_id),
+    CHECK ((reservation_id IS NOT NULL AND group_id IS NULL)
+        OR (reservation_id IS NULL AND group_id IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS notification (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    type VARCHAR(50) NOT NULL,
+    message VARCHAR(255) NOT NULL,
+    link VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    read_at DATETIME NULL,
+    FOREIGN KEY (user_id) REFERENCES app_user(id),
+    INDEX idx_notification_user_read (user_id, read_at, id)
 );
 
 CREATE TABLE IF NOT EXISTS command_result (

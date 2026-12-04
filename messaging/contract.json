@@ -21,6 +21,36 @@
       "restaurant_id": 1,
       "slot_id": 1,
       "reservation_id": 1
+    },
+    "group_create": {
+      "request_id": "gcreate-1-unique-token",
+      "operation": "group_create",
+      "actor_id": 1,
+      "restaurant_id": 1,
+      "slot_id": 1,
+      "invitees": ["customer2@gatherseat.test"]
+    },
+    "group_respond": {
+      "request_id": "grespond-7-2-unique-token",
+      "operation": "group_respond",
+      "actor_id": 2,
+      "restaurant_id": 1,
+      "group_id": 7,
+      "response": "accept"
+    },
+    "group_confirm": {
+      "request_id": "gconfirm-7-1-unique-token",
+      "operation": "group_confirm",
+      "actor_id": 1,
+      "restaurant_id": 1,
+      "group_id": 7
+    },
+    "group_cancel": {
+      "request_id": "gcancel-7-1-unique-token",
+      "operation": "group_cancel",
+      "actor_id": 1,
+      "restaurant_id": 1,
+      "group_id": 7
     }
   },
   "reply_example": {
@@ -82,6 +112,102 @@
         "request_id": "unique-request-id",
         "code": "UNSUPPORTED",
         "message": "Unsupported operation: teleport"
+      }
+    },
+    "group_create": {
+      "GROUP_CREATED": {
+        "request_id": "gcreate-1-unique-token",
+        "code": "GROUP_CREATED",
+        "group_id": 7,
+        "guests": 2
+      },
+      "UNKNOWN_INVITEE": {
+        "request_id": "gcreate-1-unique-token",
+        "code": "UNKNOWN_INVITEE"
+      },
+      "NO_TABLE": {
+        "request_id": "gcreate-1-unique-token",
+        "code": "NO_TABLE"
+      },
+      "MEMBER_SLOT_CONFLICT": {
+        "request_id": "gcreate-1-unique-token",
+        "code": "MEMBER_SLOT_CONFLICT"
+      },
+      "SLOT_UNAVAILABLE": {
+        "request_id": "gcreate-1-unique-token",
+        "code": "SLOT_UNAVAILABLE"
+      }
+    },
+    "group_respond": {
+      "RESPONDED": {
+        "request_id": "grespond-7-2-unique-token",
+        "code": "RESPONDED",
+        "group_id": 7,
+        "guests": 2
+      },
+      "GROUP_CONFIRMED": {
+        "request_id": "grespond-7-2-unique-token",
+        "code": "GROUP_CONFIRMED",
+        "group_id": 7,
+        "reservation_id": 12,
+        "guests": 2
+      },
+      "NOT_INVITED": {
+        "request_id": "grespond-7-2-unique-token",
+        "code": "NOT_INVITED"
+      },
+      "GROUP_EXPIRED": {
+        "request_id": "grespond-7-2-unique-token",
+        "code": "GROUP_EXPIRED"
+      },
+      "GROUP_CLOSED": {
+        "request_id": "grespond-7-2-unique-token",
+        "code": "GROUP_CLOSED"
+      },
+      "MEMBER_SLOT_CONFLICT": {
+        "request_id": "grespond-7-2-unique-token",
+        "code": "MEMBER_SLOT_CONFLICT"
+      }
+    },
+    "group_confirm": {
+      "GROUP_CONFIRMED": {
+        "request_id": "gconfirm-7-1-unique-token",
+        "code": "GROUP_CONFIRMED",
+        "group_id": 7,
+        "reservation_id": 12,
+        "guests": 2
+      },
+      "NOT_ORGANIZER": {
+        "request_id": "gconfirm-7-1-unique-token",
+        "code": "NOT_ORGANIZER"
+      },
+      "GROUP_EXPIRED": {
+        "request_id": "gconfirm-7-1-unique-token",
+        "code": "GROUP_EXPIRED"
+      },
+      "GROUP_CLOSED": {
+        "request_id": "gconfirm-7-1-unique-token",
+        "code": "GROUP_CLOSED"
+      }
+    },
+    "group_cancel": {
+      "GROUP_CANCELLED": {
+        "request_id": "gcancel-7-1-unique-token",
+        "code": "GROUP_CANCELLED",
+        "group_id": 7,
+        "guests": 2
+      },
+      "NOT_ORGANIZER": {
+        "request_id": "gcancel-7-1-unique-token",
+        "code": "NOT_ORGANIZER"
+      },
+      "GROUP_EXPIRED": {
+        "request_id": "gcancel-7-1-unique-token",
+        "code": "GROUP_EXPIRED"
+      },
+      "GROUP_CLOSED": {
+        "request_id": "gcancel-7-1-unique-token",
+        "code": "GROUP_CLOSED"
       }
     }
   },
