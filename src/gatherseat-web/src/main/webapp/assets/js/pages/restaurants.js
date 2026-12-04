@@ -20,6 +20,16 @@ document.addEventListener('DOMContentLoaded', function () {
     var backButton = document.getElementById('confirm-back');
 
     var MAX_GUESTS = 20;
+    var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    var groupToggle = document.getElementById('group-toggle');
+    var groupFields = document.getElementById('group-fields');
+    var inviteeInput = document.getElementById('invitee-input');
+    var inviteeError = document.getElementById('invitee-error');
+    var inviteeList = document.getElementById('invitee-list');
+    var inviteeAdd = document.getElementById('invitee-add');
+    var nextStepText = document.getElementById('next-step-text');
+    var invitees = [];                            // lower-cased emails of the friends to invite
 
     var dateFormat = new Intl.DateTimeFormat('en-GB', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
@@ -105,6 +115,78 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function slotKey(restaurantId, slotId, guests) {
         return restaurantId + '|' + slotId + '|' + guests;
+    }
+
+    // ---- group mode: invite friends by email and hold the table for all of them ----
+
+    function groupMode() { return groupToggle.checked; }
+
+    function currentKey() {
+        if (!selection) { return null; }
+        return groupMode()
+            ? 'group|' + selection.restaurantId + '|' + selection.slotId + '|' + invitees.slice().sort().join(',')
+            : slotKey(selection.restaurantId, selection.slotId, selection.guests);
+    }
+
+    /** One token per distinct request. A changed invitee list is a different request and gets a new token. */
+    function refreshToken() {
+        var key = currentKey();
+        if (key !== tokenKey) {
+            token = newToken();
+            tokenKey = key;
+        }
+    }
+
+    function showInviteeError(text) {
+        inviteeError.textContent = text;
+        inviteeError.hidden = !text;
+        inviteeInput.setAttribute('aria-invalid', text ? 'true' : 'false');
+    }
+
+    function renderInvitees() {
+        inviteeList.textContent = '';
+        invitees.forEach(function (email) {
+            var item = el('li', 'chip-tag');
+            item.appendChild(el('span', null, email));
+            var remove = el('button', 'chip-remove', '\u00d7');
+            remove.type = 'button';
+            remove.setAttribute('aria-label', 'Remove ' + email);
+            remove.addEventListener('click', function () {
+                invitees = invitees.filter(function (e) { return e !== email; });
+                renderInvitees();
+            });
+            item.appendChild(remove);
+            inviteeList.appendChild(item);
+        });
+        if (selection) {
+            document.getElementById('confirm-guests').textContent = String(groupMode() ? invitees.length + 1 : selection.guests);
+        }
+        refreshToken();
+    }
+
+    function addInvitee() {
+        var raw = inviteeInput.value.trim().toLowerCase();
+        if (!raw) { return true; }
+        if (!EMAIL.test(raw) || raw.length > 255) { showInviteeError('"' + raw + '" is not a valid email address.'); return false; }
+        if (invitees.indexOf(raw) !== -1) { showInviteeError('You already added ' + raw + '.'); return false; }
+        if (invitees.length >= MAX_GUESTS - 1) { showInviteeError('You can invite up to ' + (MAX_GUESTS - 1) + ' people.'); return false; }
+        invitees.push(raw);
+        inviteeInput.value = '';
+        showInviteeError('');
+        renderInvitees();
+        return true;
+    }
+
+    function applyMode() {
+        var on = groupMode();
+        groupFields.hidden = !on;
+        confirmButton.textContent = on ? 'Hold table for group' : 'Confirm booking';
+        nextStepText.textContent = on
+            ? 'The table is held for 15 minutes while your friends answer. It is booked when everyone accepts.'
+            : 'Your table is held as soon as you confirm. You can cancel any time from My bookings.';
+        document.getElementById('confirm-title').lastChild.textContent = on ? ' Group booking' : ' Confirm booking';
+        showInviteeError('');
+        renderInvitees();
     }
 
     function setBusy(busy) {
@@ -271,17 +353,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // A new selection gets a new retry token. The same selection keeps its token, so asking again
         // after an unknown outcome repeats the same request instead of making a second booking.
-        var key = slotKey(restaurant.id, slot.slotId, guests);
-        if (key !== tokenKey) {
-            token = newToken();
-            tokenKey = key;
-        }
+        refreshToken();
         document.getElementById('confirm-restaurant').textContent = selection.restaurant;
         document.getElementById('confirm-date').textContent = selection.date;
         document.getElementById('confirm-time').textContent = selection.time;
         document.getElementById('confirm-guests').textContent = String(guests);
         hideNotice();
         resetConfirmButton();
+        document.getElementById('confirm-guests').textContent = String(groupMode() ? invitees.length + 1 : guests);
         summaryEmpty.hidden = true;
         summaryBody.hidden = false;
         panel.classList.add('is-open');
@@ -296,7 +375,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function resetConfirmButton(text) {
         setConfirmLoading(false);
-        confirmButton.textContent = text || 'Confirm booking';
+        confirmButton.textContent = text || (groupMode() ? 'Hold table for group' : 'Confirm booking');
     }
 
     function closeConfirm() {
@@ -316,8 +395,43 @@ document.addEventListener('DOMContentLoaded', function () {
         tokenKey = null;
     }
 
+    function confirmGroup() {
+        if (!addInvitee()) { return; }
+        if (invitees.length === 0) { showInviteeError('Invite at least one person by email.'); return; }
+        refreshToken();
+        var current = selection;
+        var sent = invitees.slice();
+        setConfirmLoading(true);
+
+        GS.api('/api/groups', {
+            method: 'POST',
+            body: { restaurantId: current.restaurantId, slotId: current.slotId, invitees: sent, requestId: token }
+        }).then(function (body) {
+            var data = body.data || {};
+            if (data.outcome === 'UNKNOWN') {
+                // Neither confirmed nor refused. Keep the token: asking again returns the stored result.
+                showNotice(body.message, 'warning');
+                resetConfirmButton('Check again');
+                return;
+            }
+            dropToken();
+            window.location.href = GS.ctx + '/group.jsp?id=' + encodeURIComponent(data.groupId);
+        }).catch(function (error) {
+            if (error.status === 409 || error.status === 400) {
+                // A clear refusal (no table, unknown email, you are booked then, ...). Keep the friends, refresh the times.
+                dropToken();
+                closeConfirm();
+                showNotice(error.message, 'error');
+                return error.status === 409 ? search(lastSearch.date, lastSearch.guests) : undefined;
+            }
+            showNotice(error.message, 'error');
+            resetConfirmButton('Try again');
+        });
+    }
+
     function confirmBooking() {
         if (!selection) { return; }
+        if (groupMode()) { confirmGroup(); return; }
         var current = selection;
         setConfirmLoading(true);
 
@@ -405,6 +519,13 @@ document.addEventListener('DOMContentLoaded', function () {
             submitSearch();
         });
     });
+
+    groupToggle.addEventListener('change', applyMode);
+    inviteeAdd.addEventListener('click', addInvitee);
+    inviteeInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addInvitee(); }
+    });
+    inviteeInput.addEventListener('input', function () { showInviteeError(''); });
 
     confirmButton.addEventListener('click', confirmBooking);
     backButton.addEventListener('click', closeConfirm);

@@ -77,9 +77,26 @@
                     <dt>Time</dt><dd id="confirm-time"></dd>
                     <dt>Guests</dt><dd id="confirm-guests"></dd>
                 </dl>
+                <label class="check">
+                    <input id="group-toggle" type="checkbox">
+                    <span>Book for a group (invite friends by email)</span>
+                </label>
+                <div id="group-fields" class="stack" style="gap:8px" hidden>
+                    <div class="field">
+                        <label for="invitee-input">Friends' emails</label>
+                        <div class="invitee-row">
+                            <input id="invitee-input" type="email" inputmode="email" autocomplete="off"
+                                   placeholder="friend@example.com" aria-describedby="invitee-help invitee-error">
+                            <button type="button" id="invitee-add" class="btn btn-secondary btn-small">Add</button>
+                        </div>
+                        <span id="invitee-help" class="muted">They must already have a GatherSeat account. Up to 19 people.</span>
+                        <span id="invitee-error" class="field-error" role="alert" hidden></span>
+                    </div>
+                    <ul id="invitee-list" class="chips" aria-label="Invited people"></ul>
+                </div>
                 <p class="next-step">
                     <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
-                    <span>Your table is held as soon as you confirm. You can cancel any time from My bookings.</span>
+                    <span id="next-step-text">Your table is held as soon as you confirm. You can cancel any time from My bookings.</span>
                 </p>
                 <div class="stack" style="gap:8px">
                     <button id="confirm-button" type="button" class="btn btn-block">Confirm booking</button>
@@ -91,6 +108,6 @@
 </main>
 
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261129b"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261204a"></script>
 </body>
 </html>
