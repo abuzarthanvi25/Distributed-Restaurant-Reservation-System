@@ -166,6 +166,59 @@
         unread = 0;
         var count = document.getElementById('bell-count');
         if (count) { count.hidden = true; }
+        markServerRead();
+    }
+
+    // ---- notifications stored on the server (group invitations and answers) ----
+
+    var newestId = 0;       // highest notification id shown
+    var markedUpTo = 0;     // highest id already marked read on the server
+    var NOTIF_POLL_MS = 15000;
+
+    function renderServerFeed(feed) {
+        var list = document.getElementById('notif-list');
+        var empty = document.getElementById('notif-empty');
+        var count = document.getElementById('bell-count');
+        var panel = document.getElementById('notif-panel');
+        if (!list || !feed || !feed.items) { return; }
+
+        list.textContent = '';
+        feed.items.forEach(function (n) {
+            var item = document.createElement('li');
+            if (!n.read) { item.className = 'is-unread'; }
+            var node = item;
+            if (n.link) {
+                node = document.createElement('a');
+                node.href = (document.body.getAttribute('data-ctx') || '') + n.link;
+                item.appendChild(node);
+            }
+            node.textContent = n.message;
+            list.appendChild(item);
+            if (n.id > newestId) { newestId = n.id; }
+        });
+        if (empty) { empty.hidden = feed.items.length > 0; }
+
+        unread = feed.unread || 0;
+        if (count) {
+            count.textContent = unread > 9 ? '9+' : String(unread);
+            count.hidden = unread === 0 || (panel && !panel.hidden);
+        }
+        if (panel && !panel.hidden) { markServerRead(); }
+    }
+
+    function loadNotifications() {
+        if (!window.GS || !document.getElementById('bell') || document.hidden) { return; }
+        window.GS.api('/api/notifications')
+            .then(function (body) { renderServerFeed(body.data); })
+            .catch(function () { /* managers and brief outages: the bell just stays as it is */ });
+    }
+
+    function markServerRead() {
+        if (!window.GS || newestId === 0 || newestId <= markedUpTo) { return; }
+        var upTo = newestId;
+        window.GS.api('/api/notifications', { method: 'POST', body: { upTo: upTo } })
+            .then(function () { markedUpTo = upTo; })
+            .catch(function () { /* try again the next time the panel opens */ });
     }
 
     // ---- start ----
@@ -196,6 +249,10 @@
                 navToggle.setAttribute('aria-expanded', String(open));
             });
         }
+
+        loadNotifications();
+        setInterval(loadNotifications, NOTIF_POLL_MS);
+        document.addEventListener('visibilitychange', loadNotifications);
 
         // Live events: show them in the bell. Every typed message with text is listed.
         if (typeof GSEvents !== 'undefined') {
