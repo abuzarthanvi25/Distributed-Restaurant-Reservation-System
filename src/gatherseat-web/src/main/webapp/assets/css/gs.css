@@ -549,6 +549,34 @@ dialog.dialog::backdrop { background: var(--overlay); }
 .soon-grid .card { display: grid; gap: var(--s2); padding: var(--s5); }
 .soon-grid .card .icon { color: var(--brand-600); width: 28px; height: 28px; }
 
+/* ---------- 12. Group bookings ---------- */
+.status-expired { background: var(--surface-2); color: var(--muted); }
+.check { display: flex; gap: var(--s2); align-items: center; font-size: 0.9375rem; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--brand-600); }
+.invitee-row { display: flex; gap: var(--s2); }
+.invitee-row input { flex: 1; min-width: 0; }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chip-tag { display: inline-flex; align-items: center; gap: var(--s1); padding: 2px var(--s2) 2px var(--s3);
+            border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-2); font-size: 0.875rem; }
+.chip-remove { appearance: none; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 0 var(--s1); }
+.chip-remove:hover { color: var(--danger); }
+.group-layout { display: grid; gap: var(--s5); align-items: start; }
+.group-main, .group-actions { padding: var(--s5); display: grid; gap: var(--s4); }
+.group-head { display: flex; justify-content: space-between; gap: var(--s3); align-items: flex-start; flex-wrap: wrap; }
+.group-subtitle { font-size: 1.0625rem; }
+.countdown { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--radius);
+             background: var(--warning-bg); color: var(--warning); font-weight: 600; }
+.members { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.member { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--radius); }
+.member .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-50); color: var(--brand-700); font-weight: 700; flex: none; }
+.member-info { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.member-accepted { background: var(--success-bg); color: var(--success); }
+.member-declined { background: var(--danger-bg); color: var(--danger); }
+.member-invited { background: var(--warning-bg); color: var(--warning); }
+#notif-list a { display: block; color: inherit; text-decoration: none; }
+#notif-list li.is-unread { border-left: 3px solid var(--brand-600); font-weight: 600; }
+@media (min-width: 900px) { .group-layout { grid-template-columns: 1fr 320px; } }
+
 /* ---------- 11. Motion ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { to { background-position: -200% 0; } }
