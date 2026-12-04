@@ -28,7 +28,9 @@
       "actor_id": 1,
       "restaurant_id": 1,
       "slot_id": 1,
-      "invitees": ["customer2@gatherseat.test"]
+      "invitees": [
+        "customer2@gatherseat.test"
+      ]
     },
     "group_respond": {
       "request_id": "grespond-7-2-unique-token",
@@ -214,6 +216,41 @@
   "notes": [
     "A command is delivered to the queue of its restaurant; a command whose restaurant_id differs from the queue's restaurant is REJECTED.",
     "Repeating a book command with the same request_id returns the stored result and never books twice.",
-    "A timeout on the caller's side means the outcome is unknown: retry with the same request_id."
-  ]
+    "A timeout on the caller's side means the outcome is unknown: retry with the same request_id.",
+    "Apply db/migrations/005_group_outbox.sql on existing volumes before rebuilding the worker. Fresh volumes load it from Compose.",
+    "Each Tomcat instance should bind its own events queue to restaurant.*.group_changed so every instance can notify its own authenticated sessions.",
+    "Group events use publisher confirms and mandatory routing. An unroutable event stays pending.",
+    "Keep polling after adding WebSocket handlers. Events and WebSockets can be repeated or missed."
+  ],
+  "events": {
+    "group_changed": {
+      "routing_key": "restaurant.<restaurant_id>.group_changed",
+      "payload": {
+        "version": 1,
+        "event_id": "stable-uuid-from-event-outbox",
+        "type": "group_changed",
+        "user_ids": [
+          1,
+          2
+        ],
+        "group_id": 7,
+        "restaurant_id": 1,
+        "slot_id": 28,
+        "status": "CONFIRMED",
+        "reservation_id": 12
+      },
+      "delivery": "at_least_once",
+      "semantics": "Invalidation. Refetch the authorized group, group list and notification bell. Payload status may be older than the current database state.",
+      "recipients": "Only group members listed in user_ids. user_ids is internal routing metadata and should be removed before sending to a browser.",
+      "deduplication": "Deduplicate event_id where an action has side effects. Duplicate invalidations are safe.",
+      "coverage": [
+        "creation",
+        "member response",
+        "confirmation",
+        "cancellation",
+        "expiry",
+        "confirmed reservation cancellation"
+      ]
+    }
+  }
 }
