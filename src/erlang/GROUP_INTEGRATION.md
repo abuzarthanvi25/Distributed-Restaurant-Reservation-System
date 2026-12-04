@@ -7,12 +7,11 @@ MySQL adapter and recovery scanner on top of main commit 3431228. Java's existin
 `group_create`, `group_respond`, `group_confirm` and `group_cancel` names are used.
 All implementation changes are under `src/erlang`.
 
-The repository currently has no `group_booking`/`group_member` tables or group
-stored procedures. The interface below is a proposed handoff for Haroon to
-implement and approve. A working group UI and live SQL integration remain blocked
-until that migration is supplied. The Erlang test double validates lifecycle
-behavior, supervision and replay handling. It cannot validate real database
-constraints, transaction isolation, RabbitMQ group delivery or outbox delivery.
+Haroon's group migration and Java group screens are now merged. The Erlang
+adapter calls those real procedures. Migration 005 adds a transactional event
+outbox and the supervised publisher delivers it to RabbitMQ. See
+[GROUP_EVENTS.md](../../documentation/GROUP_EVENTS.md) for the event contract,
+existing-volume migration and the Java/WebSocket handoff.
 Ordinary book/cancel commands retain their existing handlers.
 
 ## Proposed rules
@@ -172,7 +171,7 @@ Once Haroon supplies the migration, run the shared Docker stack and demonstrate:
 6. Repeat a request after commit and verify the same reservation ID and one row.
 7. Restart the entire Erlang worker while a hold is overdue and verify recovery.
 
-Live group validation must be recorded after the SQL migration is available.
+Live SQL and broker verification is described in the group event guide.
 
 ## Oral presentation
 
