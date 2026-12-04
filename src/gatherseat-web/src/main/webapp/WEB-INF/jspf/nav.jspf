@@ -19,6 +19,7 @@
                 <c:otherwise>
                     <a href="${pageContext.request.contextPath}/restaurants.jsp" ${gsPath == '/restaurants.jsp' ? 'aria-current="page"' : ''}>Find a table</a>
                     <a href="${pageContext.request.contextPath}/my-bookings.jsp" ${gsPath == '/my-bookings.jsp' ? 'aria-current="page"' : ''}>My bookings</a>
+                    <a href="${pageContext.request.contextPath}/groups.jsp" ${(gsPath == '/groups.jsp' || gsPath == '/group.jsp') ? 'aria-current="page"' : ''}>Groups</a>
                 </c:otherwise>
             </c:choose>
         </nav>

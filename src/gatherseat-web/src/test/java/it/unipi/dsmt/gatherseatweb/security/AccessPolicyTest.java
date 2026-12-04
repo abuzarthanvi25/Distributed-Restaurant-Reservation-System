@@ -33,7 +33,7 @@ class AccessPolicyTest {
     void customerPagesAndApisAreForCustomersOnly() {
         for (String path : new String[]{"/restaurants.jsp", "/my-bookings.jsp", "/api/restaurants",
                 "/api/availability", "/api/my-bookings", "/api/bookings", "/api/bookings/5/cancel",
-                "/group.jsp", "/api/groups", "/api/groups/9", "/api/groups/9/confirm"}) {
+                "/group.jsp", "/groups.jsp", "/api/groups", "/api/groups/9", "/api/groups/9/confirm"}) {
             assertEquals(ALLOW, AccessPolicy.decide(path, customer), path);
             assertEquals(FORBIDDEN, AccessPolicy.decide(path, manager), path);
         }
