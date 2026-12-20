@@ -163,3 +163,15 @@ Recorded validation for this branch used Erlang/OTP 27, MySQL 8.4.13 and RabbitM
 older optional Python broker test was skipped). The opt-in Erlang integration
 scenario passed all broker/recovery stages above. Production release assembly
 passed. Docker images and browser WebSocket delivery were not exercised here.
+
+## Java and browser side (delivered)
+
+- `GroupEventConsumer` (started from `AppLifecycle`) declares the exchange, creates an exclusive auto-delete queue
+  bound to `restaurant.*.group_changed` and reconnects with a 5 s retry. Automatic connection recovery is off on
+  purpose: an exclusive queue dies with its connection, so everything is declared again on reconnect.
+- `GroupEventRouter` drops repeated `event_id` values (bounded memory), removes `user_ids` and gives the browser only
+  `{"type":"group_changed","groupId":7,"status":"CONFIRMED"}`.
+- `HttpSessionConfigurator` and `EventEndpoint` keep a user id to sessions map from the authenticated HTTP session.
+  Anonymous connections are closed. A connection whose HTTP session ended is closed instead of receiving events.
+- `gs-events.js` connects on every signed-in page and dispatches `reconnected`. The group page, My groups and the
+  bell refetch on `group_changed` and after a reconnect. Polling stays as a fallback.
