@@ -86,20 +86,70 @@ CREATE TABLE IF NOT EXISTS group_member (
     INDEX idx_group_member_user_resp (user_id, response)
 );
 
+CREATE TABLE IF NOT EXISTS waitlist_entry (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    request_id VARCHAR(100) NOT NULL UNIQUE,
+    restaurant_id BIGINT NOT NULL,
+    slot_id BIGINT NOT NULL,
+    customer_id BIGINT NOT NULL,
+    guests INT NOT NULL,
+    status ENUM('WAITING', 'OFFERED', 'ACCEPTED', 'CANCELLED', 'EXPIRED') NOT NULL DEFAULT 'WAITING',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    -- 1 while WAITING or OFFERED, NULL otherwise: prevents duplicate active entries per customer/restaurant/slot
+    active_flag TINYINT GENERATED ALWAYS AS (IF(status IN ('WAITING', 'OFFERED'), 1, NULL)) STORED,
+    FOREIGN KEY (restaurant_id, slot_id) REFERENCES restaurant_slot(restaurant_id, slot_id),
+    FOREIGN KEY (customer_id) REFERENCES app_user(id),
+    UNIQUE KEY uq_waitlist_active (customer_id, restaurant_id, slot_id, active_flag),
+    INDEX idx_waitlist_fifo (restaurant_id, slot_id, status, created_at, id),
+    INDEX idx_waitlist_customer (customer_id, status, created_at),
+    CHECK (guests > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS waitlist_offer (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    entry_id BIGINT NOT NULL UNIQUE,
+    restaurant_id BIGINT NOT NULL,
+    slot_id BIGINT NOT NULL,
+    table_id BIGINT NOT NULL,
+    customer_id BIGINT NOT NULL,
+    guests INT NOT NULL,
+    status ENUM('OFFERED', 'ACCEPTED', 'DECLINED', 'EXPIRED') NOT NULL DEFAULT 'OFFERED',
+    deadline_at DATETIME(6) NOT NULL,
+    reservation_id BIGINT NULL UNIQUE,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    responded_at DATETIME(6) NULL,
+    -- 1 while OFFERED, NULL otherwise: at most one active offer per customer and slot across restaurants
+    active_flag TINYINT GENERATED ALWAYS AS (IF(status = 'OFFERED', 1, NULL)) STORED,
+    FOREIGN KEY (entry_id) REFERENCES waitlist_entry(id),
+    FOREIGN KEY (restaurant_id, slot_id) REFERENCES restaurant_slot(restaurant_id, slot_id),
+    FOREIGN KEY (table_id) REFERENCES dining_table(id),
+    FOREIGN KEY (customer_id) REFERENCES app_user(id),
+    FOREIGN KEY (reservation_id) REFERENCES reservation(id),
+    UNIQUE KEY uq_waitlist_offer_member_slot (customer_id, slot_id, active_flag),
+    INDEX idx_offer_restaurant_status (restaurant_id, status, deadline_at),
+    CHECK (guests > 0)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS table_allocation (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     reservation_id BIGINT NULL UNIQUE,
     group_id BIGINT NULL UNIQUE,
+    offer_id BIGINT NULL UNIQUE,
     table_id BIGINT NOT NULL,
     slot_id BIGINT NOT NULL,
     FOREIGN KEY (reservation_id) REFERENCES reservation(id),
     FOREIGN KEY (group_id) REFERENCES group_booking(id),
+    FOREIGN KEY (offer_id) REFERENCES waitlist_offer(id),
     FOREIGN KEY (table_id) REFERENCES dining_table(id),
     FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
     UNIQUE KEY uq_table_slot (table_id, slot_id),
-    CHECK ((reservation_id IS NOT NULL AND group_id IS NULL)
-        OR (reservation_id IS NULL AND group_id IS NOT NULL))
-);
+    CONSTRAINT chk_alloc_owner CHECK (
+        (reservation_id IS NOT NULL AND group_id IS NULL AND offer_id IS NULL)
+        OR (reservation_id IS NULL AND group_id IS NOT NULL AND offer_id IS NULL)
+        OR (reservation_id IS NULL AND group_id IS NULL AND offer_id IS NOT NULL)
+    )
+) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS notification (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,

@@ -1,24 +1,202 @@
+-- GatherSeat authoritative MySQL 8.4 stored procedures.
+--
+-- Unified Global Lock Hierarchy (prevents deadlocks across ordinary, group, and waitlist paths):
+--   Level 1: restaurant_slot (restaurant_id, slot_id) FOR UPDATE
+--   Level 2: Aggregate row FOR UPDATE (reservation | group_booking | waitlist_offer | waitlist_entry)
+--   Level 3: app_user (target customer_id) FOR UPDATE (only for the customer claiming/promoted)
+--   Level 4: command_result (request_id) & child writes (group_member, waitlist_*, table_allocation, notification)
+--
+-- Provisional waiting-list defaults (flagged for Mohamed & Abuzar review):
+--   * 10-minute offer deadline (NOW(6) + INTERVAL 10 MINUTE)
+--   * FIFO among compatible WAITING entries (created_at ASC, id ASC, guests <= table.capacity)
+--   * waitlist_join returns TABLE_AVAILABLE when a fitting table is currently free
+--   * Outstanding unexpired waitlist offers block conflicting bookings for the same customer & slot
+--   * Single-offer lifecycle: declined or expired entries close permanently and cascade to next waiter
+--   * Alerts are written to MySQL `notification` only (waitlist outbox deferred until multi-type support)
 
 DELIMITER $$
 
-DROP PROCEDURE IF EXISTS book_table$$
+-- Internal transactional helper: must ONLY be called inside an open transaction whose caller
+-- already holds `restaurant_slot(p_restaurant_id, p_slot_id) FOR UPDATE` and has deleted the
+-- previous table_allocation row for (p_table_id, p_slot_id).
+DROP PROCEDURE IF EXISTS waitlist_promote_table$$
+CREATE PROCEDURE waitlist_promote_table(
+    IN p_restaurant_id BIGINT,
+    IN p_slot_id BIGINT,
+    IN p_table_id BIGINT,
+    OUT p_offer_id BIGINT
+)
+promote: BEGIN
+    DECLARE v_slot_start DATETIME DEFAULT NULL;
+    DECLARE v_capacity INT DEFAULT NULL;
+    DECLARE v_rest_name VARCHAR(150) DEFAULT NULL;
+    DECLARE v_last_created DATETIME(6) DEFAULT NULL;
+    DECLARE v_last_id BIGINT DEFAULT 0;
+    DECLARE v_cand_entry_id BIGINT DEFAULT NULL;
+    DECLARE v_cand_user BIGINT DEFAULT NULL;
+    DECLARE v_cand_guests INT DEFAULT NULL;
+    DECLARE v_cand_created DATETIME(6) DEFAULT NULL;
+    DECLARE v_locked_user BIGINT DEFAULT NULL;
+    DECLARE v_conflict INT DEFAULT 0;
 
--- Books the smallest free table that fits, for one customer, one restaurant and one slot.
---
--- Result: one row with a JSON column `result`.
---   {"code":"CONFIRMED","reservation_id":N,"table_id":N}   booked (a replay of the same request returns the stored result)
---   {"code":"NO_TABLE"}                                    no free table that fits
---   {"code":"MEMBER_SLOT_CONFLICT"}                        the customer already has an active booking in that slot
---   {"code":"SLOT_UNAVAILABLE"}                            the restaurant does not offer the slot, or it already started
--- Business refusals are results, not errors, and leave no trace (the transaction is rolled back).
--- Invalid parameters and a reused request id signal SQLSTATE 45000.
---
--- Lock order (always the same, so concurrent bookings cannot deadlock each other):
---   1. the customer row (serialises one member's bookings, which is what makes the member rule safe)
---   2. the command_result row of the request
---   3. the restaurant_slot row (serialises bookings for one restaurant and slot)
--- Backstops in the schema: uq_table_slot (a table is allocated once per slot) and
--- uq_member_slot_active (a member has one CONFIRMED reservation per slot).
+    SET p_offer_id = NULL;
+
+    IF p_restaurant_id IS NULL OR p_slot_id IS NULL OR p_table_id IS NULL THEN
+        LEAVE promote;
+    END IF;
+
+    SELECT starts_at INTO v_slot_start
+    FROM dining_slot
+    WHERE id = p_slot_id;
+
+    IF v_slot_start IS NULL OR v_slot_start <= NOW() THEN
+        LEAVE promote;
+    END IF;
+
+    SELECT capacity INTO v_capacity
+    FROM dining_table
+    WHERE id = p_table_id AND restaurant_id = p_restaurant_id;
+
+    IF v_capacity IS NULL THEN
+        LEAVE promote;
+    END IF;
+
+    -- Do not promote if table is already allocated
+    IF EXISTS (SELECT 1 FROM table_allocation WHERE table_id = p_table_id AND slot_id = p_slot_id) THEN
+        LEAVE promote;
+    END IF;
+
+    SELECT name INTO v_rest_name FROM restaurant WHERE id = p_restaurant_id;
+
+    promo_loop: LOOP
+        SET v_cand_entry_id = NULL;
+        SET v_cand_user = NULL;
+        SET v_cand_guests = NULL;
+        SET v_cand_created = NULL;
+
+        SELECT e.id, e.customer_id, e.guests, e.created_at
+        INTO v_cand_entry_id, v_cand_user, v_cand_guests, v_cand_created
+        FROM waitlist_entry e
+        WHERE e.restaurant_id = p_restaurant_id
+          AND e.slot_id = p_slot_id
+          AND e.status = 'WAITING'
+          AND e.guests <= v_capacity
+          AND (
+              v_last_created IS NULL
+              OR e.created_at > v_last_created
+              OR (e.created_at = v_last_created AND e.id > v_last_id)
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM reservation r
+              WHERE r.customer_id = e.customer_id
+                AND r.slot_id = p_slot_id
+                AND r.status = 'CONFIRMED'
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM group_member gm
+              JOIN group_booking g ON g.id = gm.group_id
+              WHERE gm.user_id = e.customer_id
+                AND gm.response = 'ACCEPTED'
+                AND g.slot_id = p_slot_id
+                AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW(6)))
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM waitlist_offer wo
+              WHERE wo.customer_id = e.customer_id
+                AND wo.slot_id = p_slot_id
+                AND wo.status = 'OFFERED'
+                AND wo.deadline_at > NOW(6)
+          )
+        ORDER BY e.created_at ASC, e.id ASC
+        LIMIT 1
+        FOR UPDATE;
+
+        IF v_cand_entry_id IS NULL THEN
+            LEAVE promo_loop;
+        END IF;
+
+        SET v_last_created = v_cand_created;
+        SET v_last_id = v_cand_entry_id;
+
+        -- Level 3: lock candidate customer and re-verify cross-restaurant conflicts authoritatively
+        SET v_locked_user = NULL;
+        SELECT id INTO v_locked_user
+        FROM app_user
+        WHERE id = v_cand_user AND role = 'CUSTOMER'
+        FOR UPDATE;
+
+        IF v_locked_user IS NULL THEN
+            ITERATE promo_loop;
+        END IF;
+
+        SET v_conflict = 0;
+        SELECT COUNT(*) INTO v_conflict
+        FROM reservation
+        WHERE customer_id = v_cand_user AND slot_id = p_slot_id AND status = 'CONFIRMED';
+
+        IF v_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_conflict
+            FROM group_member gm
+            JOIN group_booking g ON g.id = gm.group_id
+            WHERE gm.user_id = v_cand_user
+              AND gm.response = 'ACCEPTED'
+              AND g.slot_id = p_slot_id
+              AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW(6)));
+        END IF;
+
+        IF v_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_conflict
+            FROM waitlist_offer wo
+            WHERE wo.customer_id = v_cand_user
+              AND wo.slot_id = p_slot_id
+              AND wo.status = 'OFFERED'
+              AND wo.deadline_at > NOW(6);
+        END IF;
+
+        IF v_conflict > 0 THEN
+            ITERATE promo_loop;
+        END IF;
+
+        -- Also ensure no stale (overdue but uncleaned) OFFERED row blocks uq_waitlist_offer_member_slot
+        IF EXISTS (
+            SELECT 1 FROM waitlist_offer wo
+            WHERE wo.customer_id = v_cand_user
+              AND wo.slot_id = p_slot_id
+              AND wo.status = 'OFFERED'
+        ) THEN
+            ITERATE promo_loop;
+        END IF;
+
+        UPDATE waitlist_entry
+        SET status = 'OFFERED'
+        WHERE id = v_cand_entry_id;
+
+        INSERT INTO waitlist_offer (
+            entry_id, restaurant_id, slot_id, table_id, customer_id, guests, status, deadline_at
+        )
+        VALUES (
+            v_cand_entry_id, p_restaurant_id, p_slot_id, p_table_id, v_cand_user,
+            v_cand_guests, 'OFFERED', NOW(6) + INTERVAL 10 MINUTE
+        );
+        SET p_offer_id = LAST_INSERT_ID();
+
+        INSERT INTO table_allocation (offer_id, table_id, slot_id)
+        VALUES (p_offer_id, p_table_id, p_slot_id);
+
+        INSERT INTO notification (user_id, type, message, link)
+        VALUES (
+            v_cand_user,
+            'WAITLIST_OFFER',
+            CONCAT('A table opened up at ', COALESCE(v_rest_name, 'the restaurant'), '. Accept within 10 minutes.'),
+            '/my-bookings.jsp'
+        );
+
+        LEAVE promo_loop;
+    END LOOP;
+END$$
+
+
+DROP PROCEDURE IF EXISTS book_table$$
 CREATE PROCEDURE book_table(
     IN p_request_id VARCHAR(100),
     IN p_customer_id BIGINT,
@@ -62,7 +240,14 @@ proc: BEGIN
 
     START TRANSACTION;
 
-    -- 1. lock the customer
+    -- Level 1: lock restaurant_slot
+    SELECT COUNT(*) INTO v_slot_offered
+    FROM restaurant_slot
+    WHERE restaurant_id = p_restaurant_id
+      AND slot_id = p_slot_id
+    FOR UPDATE;
+
+    -- Level 3: lock customer
     SELECT id INTO v_locked_customer
     FROM app_user
     WHERE id = p_customer_id AND role = 'CUSTOMER'
@@ -73,7 +258,7 @@ proc: BEGIN
             SET MESSAGE_TEXT = 'Customer does not exist';
     END IF;
 
-    -- 2. register the request (or find the earlier one) and lock it
+    -- Level 4: register request / check replay
     INSERT INTO command_result (
         request_id, customer_id, operation,
         request_fingerprint, result_code
@@ -98,19 +283,11 @@ proc: BEGIN
             SET MESSAGE_TEXT = 'Request ID reused with different parameters';
     END IF;
 
-    -- a repeated request returns what it returned the first time
     IF v_existing_result IS NOT NULL THEN
         COMMIT;
         SELECT v_existing_payload AS result;
         LEAVE proc;
     END IF;
-
-    -- 3. lock the restaurant slot, then check it
-    SELECT COUNT(*) INTO v_slot_offered
-    FROM restaurant_slot
-    WHERE restaurant_id = p_restaurant_id
-      AND slot_id = p_slot_id
-    FOR UPDATE;
 
     IF v_slot_offered > 0 THEN
         SELECT starts_at INTO v_slot_start
@@ -122,7 +299,7 @@ proc: BEGIN
         SET v_outcome = 'SLOT_UNAVAILABLE';
     END IF;
 
-    -- one active booking (ordinary or accepted group hold/booking) per member and slot, across all restaurants
+    -- 3-way conflict check: ordinary reservation, active accepted group, or active unexpired waitlist offer
     IF v_outcome IS NULL THEN
         SELECT COUNT(*) INTO v_member_conflict
         FROM reservation
@@ -140,12 +317,21 @@ proc: BEGIN
               AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW(6)));
         END IF;
 
+        IF v_member_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_member_conflict
+            FROM waitlist_offer wo
+            WHERE wo.customer_id = p_customer_id
+              AND wo.slot_id = p_slot_id
+              AND wo.status = 'OFFERED'
+              AND wo.deadline_at > NOW(6);
+        END IF;
+
         IF v_member_conflict > 0 THEN
             SET v_outcome = 'MEMBER_SLOT_CONFLICT';
         END IF;
     END IF;
 
-    -- the smallest free table that fits (ties: lowest id)
+    -- smallest free table that fits (ties: lowest id)
     IF v_outcome IS NULL THEN
         SELECT t.id INTO v_table_id
         FROM dining_table t
@@ -207,20 +393,21 @@ proc: BEGIN
     ) AS result;
 END$$
 
-DELIMITER ;
-
-
-DELIMITER $$
 
 DROP PROCEDURE IF EXISTS cancel_booking$$
-
 CREATE PROCEDURE cancel_booking(
     IN p_reservation_id BIGINT,
     IN p_customer_id BIGINT
 )
 BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
     DECLARE v_status VARCHAR(20) DEFAULT NULL;
     DECLARE v_reservation BIGINT DEFAULT NULL;
+    DECLARE v_table_id BIGINT DEFAULT NULL;
+    DECLARE v_slot_id BIGINT DEFAULT NULL;
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -234,10 +421,24 @@ BEGIN
             SET MESSAGE_TEXT = 'Invalid cancellation parameters';
     END IF;
 
+    -- Non-locking lookup of immutable (restaurant_id, slot_id) for Level 1 lock
+    SELECT t.restaurant_id, r.slot_id
+    INTO v_pre_rest, v_pre_slot
+    FROM reservation r
+    JOIN dining_table t ON t.id = r.table_id
+    WHERE r.id = p_reservation_id;
+
     START TRANSACTION;
 
-    SELECT id, status
-    INTO v_reservation, v_status
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    SELECT id, status, table_id, slot_id
+    INTO v_reservation, v_status, v_table_id, v_slot_id
     FROM reservation
     WHERE id = p_reservation_id
       AND customer_id = p_customer_id
@@ -264,15 +465,15 @@ BEGIN
         DELETE FROM table_allocation
         WHERE reservation_id = p_reservation_id;
 
+        IF v_pre_rest IS NOT NULL THEN
+            CALL waitlist_promote_table(v_pre_rest, v_slot_id, v_table_id, v_promoted_offer);
+        END IF;
+
         COMMIT;
         SELECT 'CANCELLED' AS result;
     END IF;
 END$$
 
-DELIMITER ;
-
-
-DELIMITER $$
 
 DROP PROCEDURE IF EXISTS group_create$$
 CREATE PROCEDURE group_create(
@@ -330,6 +531,13 @@ proc: BEGIN
 
     START TRANSACTION;
 
+    -- Level 1: lock restaurant_slot
+    SELECT COUNT(*) INTO v_slot_offered
+    FROM restaurant_slot
+    WHERE restaurant_id = p_restaurant_id AND slot_id = p_slot_id
+    FOR UPDATE;
+
+    -- Level 3: lock organizer customer
     SELECT id INTO v_locked_customer
     FROM app_user
     WHERE id = p_actor_id AND role = 'CUSTOMER'
@@ -340,6 +548,7 @@ proc: BEGIN
             SET MESSAGE_TEXT = 'Customer does not exist';
     END IF;
 
+    -- Level 4: command_result replay / mismatch check
     INSERT INTO command_result (
         request_id, customer_id, operation, request_fingerprint, result_code
     )
@@ -364,11 +573,6 @@ proc: BEGIN
         SELECT v_existing_payload AS result;
         LEAVE proc;
     END IF;
-
-    SELECT COUNT(*) INTO v_slot_offered
-    FROM restaurant_slot
-    WHERE restaurant_id = p_restaurant_id AND slot_id = p_slot_id
-    FOR UPDATE;
 
     IF v_slot_offered > 0 THEN
         SELECT starts_at INTO v_slot_start FROM dining_slot WHERE id = p_slot_id;
@@ -405,6 +609,15 @@ proc: BEGIN
               AND gm.response = 'ACCEPTED'
               AND g.slot_id = p_slot_id
               AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW(6)));
+        END IF;
+
+        IF v_member_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_member_conflict
+            FROM waitlist_offer wo
+            WHERE wo.customer_id = p_actor_id
+              AND wo.slot_id = p_slot_id
+              AND wo.status = 'OFFERED'
+              AND wo.deadline_at > NOW(6);
         END IF;
 
         IF v_member_conflict > 0 THEN
@@ -479,6 +692,7 @@ proc: BEGIN
     SELECT v_payload AS result;
 END$$
 
+
 DROP PROCEDURE IF EXISTS group_respond$$
 CREATE PROCEDURE group_respond(
     IN p_request_id VARCHAR(100),
@@ -488,6 +702,9 @@ CREATE PROCEDURE group_respond(
     IN p_response VARCHAR(16)
 )
 proc: BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
     DECLARE v_locked_customer BIGINT DEFAULT NULL;
     DECLARE v_existing_customer BIGINT DEFAULT NULL;
     DECLARE v_existing_fingerprint CHAR(64);
@@ -506,6 +723,7 @@ proc: BEGIN
     DECLARE v_member_conflict INT DEFAULT 0;
     DECLARE v_unaccepted INT DEFAULT 0;
     DECLARE v_reservation_id BIGINT DEFAULT NULL;
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
     DECLARE v_outcome VARCHAR(40) DEFAULT NULL;
     DECLARE v_payload JSON DEFAULT NULL;
 
@@ -529,8 +747,44 @@ proc: BEGIN
         256
     );
 
+    SELECT restaurant_id, slot_id INTO v_pre_rest, v_pre_slot
+    FROM group_booking WHERE id = p_group_id;
+
     START TRANSACTION;
 
+    -- Level 1: lock restaurant_slot
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    -- Level 2: lock group_booking
+    SELECT id, restaurant_id, slot_id, organizer_id, table_id, guests, status, deadline_at
+    INTO v_g_id, v_g_rest, v_g_slot, v_g_org, v_g_table, v_g_guests, v_g_status, v_g_deadline
+    FROM group_booking
+    WHERE id = p_group_id
+    FOR UPDATE;
+
+    -- Level 3: lock customer FOR UPDATE only on accept; non-locking validation on decline
+    IF p_response = 'accept' THEN
+        SELECT id INTO v_locked_customer
+        FROM app_user
+        WHERE id = p_actor_id AND role = 'CUSTOMER'
+        FOR UPDATE;
+    ELSE
+        SELECT id INTO v_locked_customer
+        FROM app_user
+        WHERE id = p_actor_id AND role = 'CUSTOMER';
+    END IF;
+
+    IF v_locked_customer IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Customer does not exist';
+    END IF;
+
+    -- Level 4: command_result replay / mismatch check
     INSERT INTO command_result (
         request_id, customer_id, operation, request_fingerprint, result_code
     )
@@ -556,23 +810,6 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Lock group_booking before app_user to match group_expire and avoid deadlocks
-    SELECT id, restaurant_id, slot_id, organizer_id, table_id, guests, status, deadline_at
-    INTO v_g_id, v_g_rest, v_g_slot, v_g_org, v_g_table, v_g_guests, v_g_status, v_g_deadline
-    FROM group_booking
-    WHERE id = p_group_id
-    FOR UPDATE;
-
-    SELECT id INTO v_locked_customer
-    FROM app_user
-    WHERE id = p_actor_id AND role = 'CUSTOMER'
-    FOR UPDATE;
-
-    IF v_locked_customer IS NULL THEN
-        SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Customer does not exist';
-    END IF;
-
     IF v_g_id IS NULL OR v_g_rest <> p_restaurant_id THEN
         SET v_outcome = 'GROUP_CLOSED';
         SET v_payload = JSON_OBJECT('code', 'GROUP_CLOSED');
@@ -593,6 +830,7 @@ proc: BEGIN
             INSERT INTO notification (user_id, type, message, link)
             SELECT user_id, 'GROUP_EXPIRED', 'A group table hold expired before confirmation.', '/groups.jsp'
             FROM group_member WHERE group_id = p_group_id;
+            CALL waitlist_promote_table(v_g_rest, v_g_slot, v_g_table, v_promoted_offer);
             SET v_outcome = 'GROUP_EXPIRED';
             SET v_payload = JSON_OBJECT('code', 'GROUP_EXPIRED');
         ELSEIF v_g_status = 'EXPIRED' THEN
@@ -616,6 +854,8 @@ proc: BEGIN
         SELECT user_id, 'GROUP_CANCELLED', 'A member declined the group invitation and the hold was released.', '/groups.jsp'
         FROM group_member WHERE group_id = p_group_id AND user_id <> p_actor_id;
 
+        CALL waitlist_promote_table(v_g_rest, v_g_slot, v_g_table, v_promoted_offer);
+
         SET v_outcome = 'RESPONDED';
         SET v_payload = JSON_OBJECT('code', 'RESPONDED', 'group_id', p_group_id, 'guests', v_g_guests);
     ELSEIF v_outcome IS NULL AND p_response = 'accept' THEN
@@ -632,6 +872,15 @@ proc: BEGIN
               AND g.id <> p_group_id
               AND g.slot_id = v_g_slot
               AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW(6)));
+        END IF;
+
+        IF v_member_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_member_conflict
+            FROM waitlist_offer wo
+            WHERE wo.customer_id = p_actor_id
+              AND wo.slot_id = v_g_slot
+              AND wo.status = 'OFFERED'
+              AND wo.deadline_at > NOW(6);
         END IF;
 
         IF v_member_conflict > 0 THEN
@@ -688,6 +937,7 @@ proc: BEGIN
     SELECT v_payload AS result;
 END$$
 
+
 DROP PROCEDURE IF EXISTS group_confirm$$
 CREATE PROCEDURE group_confirm(
     IN p_request_id VARCHAR(100),
@@ -696,6 +946,9 @@ CREATE PROCEDURE group_confirm(
     IN p_group_id BIGINT
 )
 proc: BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
     DECLARE v_locked_customer BIGINT DEFAULT NULL;
     DECLARE v_existing_customer BIGINT DEFAULT NULL;
     DECLARE v_existing_fingerprint CHAR(64);
@@ -712,6 +965,7 @@ proc: BEGIN
     DECLARE v_g_deadline DATETIME(6);
     DECLARE v_g_res BIGINT;
     DECLARE v_unaccepted INT DEFAULT 0;
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
     DECLARE v_outcome VARCHAR(40) DEFAULT NULL;
     DECLARE v_payload JSON DEFAULT NULL;
 
@@ -734,7 +988,32 @@ proc: BEGIN
         256
     );
 
+    SELECT restaurant_id, slot_id INTO v_pre_rest, v_pre_slot
+    FROM group_booking WHERE id = p_group_id;
+
     START TRANSACTION;
+
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    SELECT id, restaurant_id, slot_id, organizer_id, table_id, guests, status, deadline_at, reservation_id
+    INTO v_g_id, v_g_rest, v_g_slot, v_g_org, v_g_table, v_g_guests, v_g_status, v_g_deadline, v_g_res
+    FROM group_booking
+    WHERE id = p_group_id
+    FOR UPDATE;
+
+    SELECT id INTO v_locked_customer
+    FROM app_user
+    WHERE id = p_actor_id AND role = 'CUSTOMER';
+
+    IF v_locked_customer IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Customer does not exist';
+    END IF;
 
     INSERT INTO command_result (
         request_id, customer_id, operation, request_fingerprint, result_code
@@ -761,23 +1040,6 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Lock group_booking before app_user to match group_expire and avoid deadlocks
-    SELECT id, restaurant_id, slot_id, organizer_id, table_id, guests, status, deadline_at, reservation_id
-    INTO v_g_id, v_g_rest, v_g_slot, v_g_org, v_g_table, v_g_guests, v_g_status, v_g_deadline, v_g_res
-    FROM group_booking
-    WHERE id = p_group_id
-    FOR UPDATE;
-
-    SELECT id INTO v_locked_customer
-    FROM app_user
-    WHERE id = p_actor_id AND role = 'CUSTOMER'
-    FOR UPDATE;
-
-    IF v_locked_customer IS NULL THEN
-        SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Customer does not exist';
-    END IF;
-
     IF v_g_id IS NULL OR v_g_rest <> p_restaurant_id THEN
         SET v_outcome = 'GROUP_CLOSED';
         SET v_payload = JSON_OBJECT('code', 'GROUP_CLOSED');
@@ -798,6 +1060,7 @@ proc: BEGIN
         INSERT INTO notification (user_id, type, message, link)
         SELECT user_id, 'GROUP_EXPIRED', 'A group table hold expired before confirmation.', '/groups.jsp'
         FROM group_member WHERE group_id = p_group_id;
+        CALL waitlist_promote_table(v_g_rest, v_g_slot, v_g_table, v_promoted_offer);
         SET v_outcome = 'GROUP_EXPIRED';
         SET v_payload = JSON_OBJECT('code', 'GROUP_EXPIRED');
     ELSEIF v_g_status = 'EXPIRED' THEN
@@ -849,6 +1112,7 @@ proc: BEGIN
     SELECT v_payload AS result;
 END$$
 
+
 DROP PROCEDURE IF EXISTS group_cancel$$
 CREATE PROCEDURE group_cancel(
     IN p_request_id VARCHAR(100),
@@ -857,6 +1121,9 @@ CREATE PROCEDURE group_cancel(
     IN p_group_id BIGINT
 )
 proc: BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
     DECLARE v_locked_customer BIGINT DEFAULT NULL;
     DECLARE v_existing_customer BIGINT DEFAULT NULL;
     DECLARE v_existing_fingerprint CHAR(64);
@@ -865,10 +1132,13 @@ proc: BEGIN
     DECLARE v_fingerprint CHAR(64);
     DECLARE v_g_id BIGINT DEFAULT NULL;
     DECLARE v_g_rest BIGINT;
+    DECLARE v_g_slot BIGINT;
     DECLARE v_g_org BIGINT;
+    DECLARE v_g_table BIGINT;
     DECLARE v_g_guests INT;
     DECLARE v_g_status VARCHAR(20);
     DECLARE v_g_deadline DATETIME(6);
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
     DECLARE v_outcome VARCHAR(40) DEFAULT NULL;
     DECLARE v_payload JSON DEFAULT NULL;
 
@@ -891,7 +1161,32 @@ proc: BEGIN
         256
     );
 
+    SELECT restaurant_id, slot_id INTO v_pre_rest, v_pre_slot
+    FROM group_booking WHERE id = p_group_id;
+
     START TRANSACTION;
+
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    SELECT id, restaurant_id, slot_id, organizer_id, table_id, guests, status, deadline_at
+    INTO v_g_id, v_g_rest, v_g_slot, v_g_org, v_g_table, v_g_guests, v_g_status, v_g_deadline
+    FROM group_booking
+    WHERE id = p_group_id
+    FOR UPDATE;
+
+    SELECT id INTO v_locked_customer
+    FROM app_user
+    WHERE id = p_actor_id AND role = 'CUSTOMER';
+
+    IF v_locked_customer IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Customer does not exist';
+    END IF;
 
     INSERT INTO command_result (
         request_id, customer_id, operation, request_fingerprint, result_code
@@ -918,23 +1213,6 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Lock group_booking before app_user to match group_expire and avoid deadlocks
-    SELECT id, restaurant_id, organizer_id, guests, status, deadline_at
-    INTO v_g_id, v_g_rest, v_g_org, v_g_guests, v_g_status, v_g_deadline
-    FROM group_booking
-    WHERE id = p_group_id
-    FOR UPDATE;
-
-    SELECT id INTO v_locked_customer
-    FROM app_user
-    WHERE id = p_actor_id AND role = 'CUSTOMER'
-    FOR UPDATE;
-
-    IF v_locked_customer IS NULL THEN
-        SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Customer does not exist';
-    END IF;
-
     IF v_g_id IS NULL OR v_g_rest <> p_restaurant_id THEN
         SET v_outcome = 'GROUP_CLOSED';
         SET v_payload = JSON_OBJECT('code', 'GROUP_CLOSED');
@@ -947,6 +1225,7 @@ proc: BEGIN
         INSERT INTO notification (user_id, type, message, link)
         SELECT user_id, 'GROUP_EXPIRED', 'A group table hold expired before confirmation.', '/groups.jsp'
         FROM group_member WHERE group_id = p_group_id;
+        CALL waitlist_promote_table(v_g_rest, v_g_slot, v_g_table, v_promoted_offer);
         SET v_outcome = 'GROUP_EXPIRED';
         SET v_payload = JSON_OBJECT('code', 'GROUP_EXPIRED');
     ELSEIF v_g_status = 'EXPIRED' THEN
@@ -962,6 +1241,8 @@ proc: BEGIN
         SELECT user_id, 'GROUP_CANCELLED', 'The organizer cancelled the group table hold.', '/groups.jsp'
         FROM group_member WHERE group_id = p_group_id AND user_id <> p_actor_id;
 
+        CALL waitlist_promote_table(v_g_rest, v_g_slot, v_g_table, v_promoted_offer);
+
         SET v_outcome = 'GROUP_CANCELLED';
         SET v_payload = JSON_OBJECT('code', 'GROUP_CANCELLED', 'group_id', p_group_id, 'guests', v_g_guests);
     END IF;
@@ -974,15 +1255,22 @@ proc: BEGIN
     SELECT v_payload AS result;
 END$$
 
+
 DROP PROCEDURE IF EXISTS group_expire$$
 CREATE PROCEDURE group_expire(
     IN p_group_id BIGINT,
     IN p_restaurant_id BIGINT
 )
 proc: BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
     DECLARE v_g_id BIGINT DEFAULT NULL;
+    DECLARE v_g_slot BIGINT DEFAULT NULL;
+    DECLARE v_g_table BIGINT DEFAULT NULL;
     DECLARE v_g_status VARCHAR(20) DEFAULT NULL;
     DECLARE v_g_deadline DATETIME(6) DEFAULT NULL;
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -996,10 +1284,20 @@ proc: BEGIN
             SET MESSAGE_TEXT = 'Invalid group expire parameters';
     END IF;
 
+    SELECT restaurant_id, slot_id INTO v_pre_rest, v_pre_slot
+    FROM group_booking WHERE id = p_group_id AND restaurant_id = p_restaurant_id;
+
     START TRANSACTION;
 
-    SELECT id, status, deadline_at
-    INTO v_g_id, v_g_status, v_g_deadline
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    SELECT id, slot_id, table_id, status, deadline_at
+    INTO v_g_id, v_g_slot, v_g_table, v_g_status, v_g_deadline
     FROM group_booking
     WHERE id = p_group_id AND restaurant_id = p_restaurant_id
     FOR UPDATE;
@@ -1016,11 +1314,657 @@ proc: BEGIN
         INSERT INTO notification (user_id, type, message, link)
         SELECT user_id, 'GROUP_EXPIRED', 'A group table hold expired before confirmation.', '/groups.jsp'
         FROM group_member WHERE group_id = p_group_id;
+        CALL waitlist_promote_table(p_restaurant_id, v_g_slot, v_g_table, v_promoted_offer);
         COMMIT;
         SELECT JSON_OBJECT('code', 'EXPIRED', 'group_id', p_group_id) AS result;
     ELSE
         COMMIT;
         SELECT JSON_OBJECT('code', v_g_status, 'group_id', p_group_id) AS result;
+    END IF;
+END$$
+
+
+DROP PROCEDURE IF EXISTS waitlist_join$$
+CREATE PROCEDURE waitlist_join(
+    IN p_request_id VARCHAR(100),
+    IN p_actor_id BIGINT,
+    IN p_restaurant_id BIGINT,
+    IN p_slot_id BIGINT,
+    IN p_guests INT
+)
+proc: BEGIN
+    DECLARE v_slot_offered INT DEFAULT 0;
+    DECLARE v_slot_start DATETIME DEFAULT NULL;
+    DECLARE v_locked_customer BIGINT DEFAULT NULL;
+    DECLARE v_existing_customer BIGINT DEFAULT NULL;
+    DECLARE v_existing_fingerprint CHAR(64);
+    DECLARE v_existing_result VARCHAR(40);
+    DECLARE v_existing_payload JSON;
+    DECLARE v_fingerprint CHAR(64);
+    DECLARE v_max_capacity INT DEFAULT 0;
+    DECLARE v_already_active INT DEFAULT 0;
+    DECLARE v_member_conflict INT DEFAULT 0;
+    DECLARE v_free_table BIGINT DEFAULT NULL;
+    DECLARE v_entry_id BIGINT DEFAULT NULL;
+    DECLARE v_entry_created DATETIME(6) DEFAULT NULL;
+    DECLARE v_position INT DEFAULT 0;
+    DECLARE v_outcome VARCHAR(40) DEFAULT NULL;
+    DECLARE v_payload JSON DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    IF p_request_id IS NULL OR p_request_id = ''
+       OR p_actor_id IS NULL OR p_actor_id <= 0
+       OR p_restaurant_id IS NULL OR p_restaurant_id <= 0
+       OR p_slot_id IS NULL OR p_slot_id <= 0
+       OR p_guests IS NULL OR p_guests <= 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Invalid waitlist join parameters';
+    END IF;
+
+    SET v_fingerprint = SHA2(
+        JSON_ARRAY('waitlist_join', p_actor_id, p_restaurant_id, p_slot_id, p_guests),
+        256
+    );
+
+    START TRANSACTION;
+
+    -- Level 1: lock restaurant_slot
+    SELECT COUNT(*) INTO v_slot_offered
+    FROM restaurant_slot
+    WHERE restaurant_id = p_restaurant_id AND slot_id = p_slot_id
+    FOR UPDATE;
+
+    -- Level 3: lock customer
+    SELECT id INTO v_locked_customer
+    FROM app_user
+    WHERE id = p_actor_id AND role = 'CUSTOMER'
+    FOR UPDATE;
+
+    IF v_locked_customer IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Customer does not exist';
+    END IF;
+
+    -- Level 4: command_result replay / mismatch check
+    INSERT INTO command_result (
+        request_id, customer_id, operation, request_fingerprint, result_code
+    )
+    VALUES (
+        p_request_id, p_actor_id, 'waitlist_join', v_fingerprint, NULL
+    )
+    ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id);
+
+    SELECT customer_id, request_fingerprint, result_code, result_payload
+    INTO v_existing_customer, v_existing_fingerprint, v_existing_result, v_existing_payload
+    FROM command_result
+    WHERE request_id = p_request_id
+    FOR UPDATE;
+
+    IF v_existing_customer <> p_actor_id OR v_existing_fingerprint <> v_fingerprint THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Request ID reused with different parameters';
+    END IF;
+
+    IF v_existing_result IS NOT NULL THEN
+        COMMIT;
+        SELECT v_existing_payload AS result;
+        LEAVE proc;
+    END IF;
+
+    IF v_slot_offered > 0 THEN
+        SELECT starts_at INTO v_slot_start FROM dining_slot WHERE id = p_slot_id;
+    END IF;
+
+    IF v_slot_offered = 0 OR v_slot_start IS NULL OR v_slot_start <= NOW() THEN
+        SET v_outcome = 'SLOT_UNAVAILABLE';
+        SET v_payload = JSON_OBJECT('code', 'SLOT_UNAVAILABLE');
+    END IF;
+
+    IF v_outcome IS NULL THEN
+        SELECT COALESCE(MAX(capacity), 0) INTO v_max_capacity
+        FROM dining_table
+        WHERE restaurant_id = p_restaurant_id;
+
+        IF v_max_capacity < p_guests THEN
+            SET v_outcome = 'NO_COMPATIBLE_TABLE';
+            SET v_payload = JSON_OBJECT('code', 'NO_COMPATIBLE_TABLE');
+        END IF;
+    END IF;
+
+    IF v_outcome IS NULL THEN
+        SELECT COUNT(*) INTO v_already_active
+        FROM waitlist_entry
+        WHERE customer_id = p_actor_id
+          AND restaurant_id = p_restaurant_id
+          AND slot_id = p_slot_id
+          AND status IN ('WAITING', 'OFFERED');
+
+        IF v_already_active > 0 THEN
+            SET v_outcome = 'ALREADY_ON_WAITLIST';
+            SET v_payload = JSON_OBJECT('code', 'ALREADY_ON_WAITLIST');
+        END IF;
+    END IF;
+
+    IF v_outcome IS NULL THEN
+        SELECT COUNT(*) INTO v_member_conflict
+        FROM reservation
+        WHERE customer_id = p_actor_id AND slot_id = p_slot_id AND status = 'CONFIRMED';
+
+        IF v_member_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_member_conflict
+            FROM group_member gm
+            JOIN group_booking g ON g.id = gm.group_id
+            WHERE gm.user_id = p_actor_id
+              AND gm.response = 'ACCEPTED'
+              AND g.slot_id = p_slot_id
+              AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW(6)));
+        END IF;
+
+        IF v_member_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_member_conflict
+            FROM waitlist_offer wo
+            WHERE wo.customer_id = p_actor_id
+              AND wo.slot_id = p_slot_id
+              AND wo.status = 'OFFERED'
+              AND wo.deadline_at > NOW(6);
+        END IF;
+
+        IF v_member_conflict > 0 THEN
+            SET v_outcome = 'MEMBER_SLOT_CONFLICT';
+            SET v_payload = JSON_OBJECT('code', 'MEMBER_SLOT_CONFLICT');
+        END IF;
+    END IF;
+
+    IF v_outcome IS NULL THEN
+        SELECT t.id INTO v_free_table
+        FROM dining_table t
+        WHERE t.restaurant_id = p_restaurant_id
+          AND t.capacity >= p_guests
+          AND NOT EXISTS (
+              SELECT 1 FROM table_allocation a
+              WHERE a.table_id = t.id AND a.slot_id = p_slot_id
+          )
+        LIMIT 1;
+
+        IF v_free_table IS NOT NULL THEN
+            SET v_outcome = 'TABLE_AVAILABLE';
+            SET v_payload = JSON_OBJECT('code', 'TABLE_AVAILABLE');
+        END IF;
+    END IF;
+
+    IF v_outcome IS NOT NULL THEN
+        UPDATE command_result
+        SET result_code = v_outcome, result_payload = v_payload
+        WHERE request_id = p_request_id;
+        COMMIT;
+        SELECT v_payload AS result;
+        LEAVE proc;
+    END IF;
+
+    INSERT INTO waitlist_entry (
+        request_id, restaurant_id, slot_id, customer_id, guests, status
+    )
+    VALUES (
+        p_request_id, p_restaurant_id, p_slot_id, p_actor_id, p_guests, 'WAITING'
+    );
+    SET v_entry_id = LAST_INSERT_ID();
+
+    SELECT created_at INTO v_entry_created FROM waitlist_entry WHERE id = v_entry_id;
+    SELECT COUNT(*) INTO v_position
+    FROM waitlist_entry
+    WHERE restaurant_id = p_restaurant_id
+      AND slot_id = p_slot_id
+      AND status = 'WAITING'
+      AND (created_at < v_entry_created OR (created_at = v_entry_created AND id <= v_entry_id));
+
+    SET v_payload = JSON_OBJECT(
+        'code', 'WAITLIST_JOINED',
+        'entry_id', v_entry_id,
+        'guests', p_guests,
+        'position', v_position
+    );
+
+    UPDATE command_result
+    SET result_code = 'WAITLIST_JOINED', result_payload = v_payload
+    WHERE request_id = p_request_id;
+
+    COMMIT;
+    SELECT v_payload AS result;
+END$$
+
+
+DROP PROCEDURE IF EXISTS waitlist_leave$$
+CREATE PROCEDURE waitlist_leave(
+    IN p_request_id VARCHAR(100),
+    IN p_actor_id BIGINT,
+    IN p_restaurant_id BIGINT,
+    IN p_entry_id BIGINT
+)
+proc: BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
+    DECLARE v_locked_customer BIGINT DEFAULT NULL;
+    DECLARE v_existing_customer BIGINT DEFAULT NULL;
+    DECLARE v_existing_fingerprint CHAR(64);
+    DECLARE v_existing_result VARCHAR(40);
+    DECLARE v_existing_payload JSON;
+    DECLARE v_fingerprint CHAR(64);
+    DECLARE v_e_id BIGINT DEFAULT NULL;
+    DECLARE v_e_rest BIGINT;
+    DECLARE v_e_slot BIGINT;
+    DECLARE v_e_cust BIGINT;
+    DECLARE v_e_status VARCHAR(20);
+    DECLARE v_o_id BIGINT DEFAULT NULL;
+    DECLARE v_o_table BIGINT DEFAULT NULL;
+    DECLARE v_o_status VARCHAR(20) DEFAULT NULL;
+    DECLARE v_o_deadline DATETIME(6) DEFAULT NULL;
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
+    DECLARE v_outcome VARCHAR(40) DEFAULT NULL;
+    DECLARE v_payload JSON DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    IF p_request_id IS NULL OR p_request_id = ''
+       OR p_actor_id IS NULL OR p_actor_id <= 0
+       OR p_restaurant_id IS NULL OR p_restaurant_id <= 0
+       OR p_entry_id IS NULL OR p_entry_id <= 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Invalid waitlist leave parameters';
+    END IF;
+
+    SET v_fingerprint = SHA2(
+        JSON_ARRAY('waitlist_leave', p_actor_id, p_restaurant_id, p_entry_id),
+        256
+    );
+
+    SELECT restaurant_id, slot_id INTO v_pre_rest, v_pre_slot
+    FROM waitlist_entry WHERE id = p_entry_id;
+
+    START TRANSACTION;
+
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    SELECT id, restaurant_id, slot_id, customer_id, status
+    INTO v_e_id, v_e_rest, v_e_slot, v_e_cust, v_e_status
+    FROM waitlist_entry
+    WHERE id = p_entry_id
+    FOR UPDATE;
+
+    SELECT id INTO v_locked_customer
+    FROM app_user
+    WHERE id = p_actor_id AND role = 'CUSTOMER';
+
+    IF v_locked_customer IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Customer does not exist';
+    END IF;
+
+    INSERT INTO command_result (
+        request_id, customer_id, operation, request_fingerprint, result_code
+    )
+    VALUES (
+        p_request_id, p_actor_id, 'waitlist_leave', v_fingerprint, NULL
+    )
+    ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id);
+
+    SELECT customer_id, request_fingerprint, result_code, result_payload
+    INTO v_existing_customer, v_existing_fingerprint, v_existing_result, v_existing_payload
+    FROM command_result
+    WHERE request_id = p_request_id
+    FOR UPDATE;
+
+    IF v_existing_customer <> p_actor_id OR v_existing_fingerprint <> v_fingerprint THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Request ID reused with different parameters';
+    END IF;
+
+    IF v_existing_result IS NOT NULL THEN
+        COMMIT;
+        SELECT v_existing_payload AS result;
+        LEAVE proc;
+    END IF;
+
+    IF v_e_id IS NULL OR v_e_rest <> p_restaurant_id OR v_e_cust <> p_actor_id THEN
+        SET v_outcome = 'WAITLIST_NOT_FOUND';
+        SET v_payload = JSON_OBJECT('code', 'WAITLIST_NOT_FOUND');
+    ELSEIF v_e_status = 'WAITING' THEN
+        UPDATE waitlist_entry SET status = 'CANCELLED' WHERE id = p_entry_id;
+        SET v_outcome = 'WAITLIST_LEFT';
+        SET v_payload = JSON_OBJECT('code', 'WAITLIST_LEFT', 'entry_id', p_entry_id);
+    ELSEIF v_e_status = 'OFFERED' THEN
+        SELECT id, table_id, status, deadline_at
+        INTO v_o_id, v_o_table, v_o_status, v_o_deadline
+        FROM waitlist_offer
+        WHERE entry_id = p_entry_id
+        FOR UPDATE;
+
+        IF v_o_id IS NOT NULL AND v_o_status = 'OFFERED' AND v_o_deadline <= NOW(6) THEN
+            UPDATE waitlist_offer SET status = 'EXPIRED' WHERE id = v_o_id;
+            UPDATE waitlist_entry SET status = 'EXPIRED' WHERE id = p_entry_id;
+            DELETE FROM table_allocation WHERE offer_id = v_o_id;
+            INSERT INTO notification (user_id, type, message, link)
+            VALUES (p_actor_id, 'WAITLIST_EXPIRED', 'Your waiting-list table offer expired.', '/my-bookings.jsp');
+            CALL waitlist_promote_table(v_e_rest, v_e_slot, v_o_table, v_promoted_offer);
+            SET v_outcome = 'WAITLIST_CLOSED';
+            SET v_payload = JSON_OBJECT('code', 'WAITLIST_CLOSED');
+        ELSE
+            IF v_o_id IS NOT NULL AND v_o_status = 'OFFERED' THEN
+                UPDATE waitlist_offer SET status = 'DECLINED', responded_at = NOW(6) WHERE id = v_o_id;
+                DELETE FROM table_allocation WHERE offer_id = v_o_id;
+            END IF;
+            UPDATE waitlist_entry SET status = 'CANCELLED' WHERE id = p_entry_id;
+            IF v_o_table IS NOT NULL THEN
+                CALL waitlist_promote_table(v_e_rest, v_e_slot, v_o_table, v_promoted_offer);
+            END IF;
+            SET v_outcome = 'WAITLIST_LEFT';
+            SET v_payload = JSON_OBJECT('code', 'WAITLIST_LEFT', 'entry_id', p_entry_id);
+        END IF;
+    ELSE
+        SET v_outcome = 'WAITLIST_CLOSED';
+        SET v_payload = JSON_OBJECT('code', 'WAITLIST_CLOSED');
+    END IF;
+
+    UPDATE command_result
+    SET result_code = v_outcome, result_payload = v_payload
+    WHERE request_id = p_request_id;
+
+    COMMIT;
+    SELECT v_payload AS result;
+END$$
+
+
+DROP PROCEDURE IF EXISTS waitlist_respond$$
+CREATE PROCEDURE waitlist_respond(
+    IN p_request_id VARCHAR(100),
+    IN p_actor_id BIGINT,
+    IN p_restaurant_id BIGINT,
+    IN p_offer_id BIGINT,
+    IN p_response VARCHAR(16)
+)
+proc: BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
+    DECLARE v_locked_customer BIGINT DEFAULT NULL;
+    DECLARE v_existing_customer BIGINT DEFAULT NULL;
+    DECLARE v_existing_fingerprint CHAR(64);
+    DECLARE v_existing_result VARCHAR(40);
+    DECLARE v_existing_payload JSON;
+    DECLARE v_fingerprint CHAR(64);
+    DECLARE v_o_id BIGINT DEFAULT NULL;
+    DECLARE v_o_entry BIGINT;
+    DECLARE v_o_rest BIGINT;
+    DECLARE v_o_slot BIGINT;
+    DECLARE v_o_table BIGINT;
+    DECLARE v_o_cust BIGINT;
+    DECLARE v_o_guests INT;
+    DECLARE v_o_status VARCHAR(20);
+    DECLARE v_o_deadline DATETIME(6);
+    DECLARE v_member_conflict INT DEFAULT 0;
+    DECLARE v_reservation_id BIGINT DEFAULT NULL;
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
+    DECLARE v_outcome VARCHAR(40) DEFAULT NULL;
+    DECLARE v_payload JSON DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    IF p_request_id IS NULL OR p_request_id = ''
+       OR p_actor_id IS NULL OR p_actor_id <= 0
+       OR p_restaurant_id IS NULL OR p_restaurant_id <= 0
+       OR p_offer_id IS NULL OR p_offer_id <= 0
+       OR p_response NOT IN ('accept', 'decline') THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Invalid waitlist response parameters';
+    END IF;
+
+    SET v_fingerprint = SHA2(
+        JSON_ARRAY('waitlist_respond', p_actor_id, p_restaurant_id, p_offer_id, p_response),
+        256
+    );
+
+    SELECT restaurant_id, slot_id INTO v_pre_rest, v_pre_slot
+    FROM waitlist_offer WHERE id = p_offer_id;
+
+    START TRANSACTION;
+
+    -- Level 1: lock restaurant_slot
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    -- Level 2: lock waitlist_offer
+    SELECT id, entry_id, restaurant_id, slot_id, table_id, customer_id, guests, status, deadline_at
+    INTO v_o_id, v_o_entry, v_o_rest, v_o_slot, v_o_table, v_o_cust, v_o_guests, v_o_status, v_o_deadline
+    FROM waitlist_offer
+    WHERE id = p_offer_id
+    FOR UPDATE;
+
+    -- Level 3: lock customer FOR UPDATE only on accept
+    IF p_response = 'accept' THEN
+        SELECT id INTO v_locked_customer
+        FROM app_user
+        WHERE id = p_actor_id AND role = 'CUSTOMER'
+        FOR UPDATE;
+    ELSE
+        SELECT id INTO v_locked_customer
+        FROM app_user
+        WHERE id = p_actor_id AND role = 'CUSTOMER';
+    END IF;
+
+    IF v_locked_customer IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Customer does not exist';
+    END IF;
+
+    -- Level 4: command_result replay / mismatch check
+    INSERT INTO command_result (
+        request_id, customer_id, operation, request_fingerprint, result_code
+    )
+    VALUES (
+        p_request_id, p_actor_id, 'waitlist_respond', v_fingerprint, NULL
+    )
+    ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id);
+
+    SELECT customer_id, request_fingerprint, result_code, result_payload
+    INTO v_existing_customer, v_existing_fingerprint, v_existing_result, v_existing_payload
+    FROM command_result
+    WHERE request_id = p_request_id
+    FOR UPDATE;
+
+    IF v_existing_customer <> p_actor_id OR v_existing_fingerprint <> v_fingerprint THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Request ID reused with different parameters';
+    END IF;
+
+    IF v_existing_result IS NOT NULL THEN
+        COMMIT;
+        SELECT v_existing_payload AS result;
+        LEAVE proc;
+    END IF;
+
+    IF v_o_id IS NULL OR v_o_rest <> p_restaurant_id OR v_o_cust <> p_actor_id THEN
+        SET v_outcome = 'OFFER_NOT_FOUND';
+        SET v_payload = JSON_OBJECT('code', 'OFFER_NOT_FOUND');
+    ELSEIF v_o_status = 'OFFERED' AND v_o_deadline <= NOW(6) THEN
+        UPDATE waitlist_offer SET status = 'EXPIRED' WHERE id = p_offer_id;
+        UPDATE waitlist_entry SET status = 'EXPIRED' WHERE id = v_o_entry;
+        DELETE FROM table_allocation WHERE offer_id = p_offer_id;
+        INSERT INTO notification (user_id, type, message, link)
+        VALUES (p_actor_id, 'WAITLIST_EXPIRED', 'Your waiting-list table offer expired.', '/my-bookings.jsp');
+        CALL waitlist_promote_table(v_o_rest, v_o_slot, v_o_table, v_promoted_offer);
+        SET v_outcome = 'OFFER_EXPIRED';
+        SET v_payload = JSON_OBJECT('code', 'OFFER_EXPIRED');
+    ELSEIF v_o_status = 'EXPIRED' THEN
+        SET v_outcome = 'OFFER_EXPIRED';
+        SET v_payload = JSON_OBJECT('code', 'OFFER_EXPIRED');
+    ELSEIF v_o_status <> 'OFFERED' THEN
+        SET v_outcome = 'OFFER_CLOSED';
+        SET v_payload = JSON_OBJECT('code', 'OFFER_CLOSED');
+    ELSEIF p_response = 'decline' THEN
+        UPDATE waitlist_offer SET status = 'DECLINED', responded_at = NOW(6) WHERE id = p_offer_id;
+        UPDATE waitlist_entry SET status = 'CANCELLED' WHERE id = v_o_entry;
+        DELETE FROM table_allocation WHERE offer_id = p_offer_id;
+        CALL waitlist_promote_table(v_o_rest, v_o_slot, v_o_table, v_promoted_offer);
+        SET v_outcome = 'OFFER_DECLINED';
+        SET v_payload = JSON_OBJECT('code', 'OFFER_DECLINED', 'offer_id', p_offer_id, 'entry_id', v_o_entry);
+    ELSE
+        -- Accept: verify no conflicting reservation, group, or other active offer for this slot
+        SELECT COUNT(*) INTO v_member_conflict
+        FROM reservation
+        WHERE customer_id = p_actor_id AND slot_id = v_o_slot AND status = 'CONFIRMED';
+
+        IF v_member_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_member_conflict
+            FROM group_member gm
+            JOIN group_booking g ON g.id = gm.group_id
+            WHERE gm.user_id = p_actor_id
+              AND gm.response = 'ACCEPTED'
+              AND g.slot_id = v_o_slot
+              AND (g.status = 'CONFIRMED' OR (g.status = 'PENDING' AND g.deadline_at > NOW(6)));
+        END IF;
+
+        IF v_member_conflict = 0 THEN
+            SELECT COUNT(*) INTO v_member_conflict
+            FROM waitlist_offer wo
+            WHERE wo.customer_id = p_actor_id
+              AND wo.id <> p_offer_id
+              AND wo.slot_id = v_o_slot
+              AND wo.status = 'OFFERED'
+              AND wo.deadline_at > NOW(6);
+        END IF;
+
+        IF v_member_conflict > 0 THEN
+            SET v_outcome = 'MEMBER_SLOT_CONFLICT';
+            SET v_payload = JSON_OBJECT('code', 'MEMBER_SLOT_CONFLICT');
+        ELSE
+            INSERT INTO reservation (request_id, customer_id, table_id, slot_id, guests, status)
+            VALUES (CONCAT('waitlist-offer-', p_offer_id), p_actor_id, v_o_table, v_o_slot, v_o_guests, 'CONFIRMED');
+            SET v_reservation_id = LAST_INSERT_ID();
+
+            -- Atomically convert exclusive offer hold to confirmed reservation allocation (no unallocated gap)
+            UPDATE table_allocation
+            SET reservation_id = v_reservation_id, offer_id = NULL
+            WHERE offer_id = p_offer_id;
+
+            UPDATE waitlist_offer
+            SET status = 'ACCEPTED', reservation_id = v_reservation_id, responded_at = NOW(6)
+            WHERE id = p_offer_id;
+
+            UPDATE waitlist_entry
+            SET status = 'ACCEPTED'
+            WHERE id = v_o_entry;
+
+            INSERT INTO notification (user_id, type, message, link)
+            VALUES (p_actor_id, 'WAITLIST_ACCEPTED', 'Your waiting-list offer is now a confirmed booking!', '/my-bookings.jsp');
+
+            SET v_outcome = 'OFFER_ACCEPTED';
+            SET v_payload = JSON_OBJECT(
+                'code', 'OFFER_ACCEPTED',
+                'offer_id', p_offer_id,
+                'entry_id', v_o_entry,
+                'reservation_id', v_reservation_id,
+                'table_id', v_o_table
+            );
+        END IF;
+    END IF;
+
+    UPDATE command_result
+    SET result_code = v_outcome, reservation_id = v_reservation_id, result_payload = v_payload
+    WHERE request_id = p_request_id;
+
+    COMMIT;
+    SELECT v_payload AS result;
+END$$
+
+
+DROP PROCEDURE IF EXISTS waitlist_expire$$
+CREATE PROCEDURE waitlist_expire(
+    IN p_offer_id BIGINT,
+    IN p_restaurant_id BIGINT
+)
+proc: BEGIN
+    DECLARE v_pre_rest BIGINT DEFAULT NULL;
+    DECLARE v_pre_slot BIGINT DEFAULT NULL;
+    DECLARE v_rs_lock BIGINT DEFAULT NULL;
+    DECLARE v_o_id BIGINT DEFAULT NULL;
+    DECLARE v_o_entry BIGINT DEFAULT NULL;
+    DECLARE v_o_slot BIGINT DEFAULT NULL;
+    DECLARE v_o_table BIGINT DEFAULT NULL;
+    DECLARE v_o_cust BIGINT DEFAULT NULL;
+    DECLARE v_o_status VARCHAR(20) DEFAULT NULL;
+    DECLARE v_o_deadline DATETIME(6) DEFAULT NULL;
+    DECLARE v_promoted_offer BIGINT DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    IF p_offer_id IS NULL OR p_offer_id <= 0
+       OR p_restaurant_id IS NULL OR p_restaurant_id <= 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Invalid waitlist expire parameters';
+    END IF;
+
+    SELECT restaurant_id, slot_id INTO v_pre_rest, v_pre_slot
+    FROM waitlist_offer WHERE id = p_offer_id AND restaurant_id = p_restaurant_id;
+
+    START TRANSACTION;
+
+    IF v_pre_rest IS NOT NULL THEN
+        SELECT restaurant_id INTO v_rs_lock
+        FROM restaurant_slot
+        WHERE restaurant_id = v_pre_rest AND slot_id = v_pre_slot
+        FOR UPDATE;
+    END IF;
+
+    SELECT id, entry_id, slot_id, table_id, customer_id, status, deadline_at
+    INTO v_o_id, v_o_entry, v_o_slot, v_o_table, v_o_cust, v_o_status, v_o_deadline
+    FROM waitlist_offer
+    WHERE id = p_offer_id AND restaurant_id = p_restaurant_id
+    FOR UPDATE;
+
+    IF v_o_id IS NULL THEN
+        COMMIT;
+        SELECT JSON_OBJECT('code', 'OFFER_CLOSED', 'offer_id', p_offer_id, 'promoted_offer_id', NULL) AS result;
+        LEAVE proc;
+    END IF;
+
+    IF v_o_status = 'OFFERED' AND v_o_deadline <= NOW(6) THEN
+        UPDATE waitlist_offer SET status = 'EXPIRED' WHERE id = p_offer_id;
+        UPDATE waitlist_entry SET status = 'EXPIRED' WHERE id = v_o_entry;
+        DELETE FROM table_allocation WHERE offer_id = p_offer_id;
+        INSERT INTO notification (user_id, type, message, link)
+        VALUES (v_o_cust, 'WAITLIST_EXPIRED', 'Your waiting-list table offer expired.', '/my-bookings.jsp');
+        CALL waitlist_promote_table(p_restaurant_id, v_o_slot, v_o_table, v_promoted_offer);
+        COMMIT;
+        SELECT JSON_OBJECT('code', 'EXPIRED', 'offer_id', p_offer_id, 'promoted_offer_id', v_promoted_offer) AS result;
+    ELSE
+        COMMIT;
+        SELECT JSON_OBJECT('code', v_o_status, 'offer_id', p_offer_id, 'promoted_offer_id', NULL) AS result;
     END IF;
 END$$
 

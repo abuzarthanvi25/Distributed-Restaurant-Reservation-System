@@ -98,9 +98,16 @@ def split_sql_statements(sql_text):
     return statements
 
 
-def detect_existing_migrations(cursor, db_name):
-    """Inspect information_schema to detect which known migrations are already present."""
+def inspect_schema_migrations(cursor, db_name):
+    """Inspect information_schema and return (detected_complete_set, partial_missing_dict).
+
+    A migration is placed in `detected_complete_set` only when ALL of its required schema
+    artifacts are present. If SOME (but not all) artifacts are present, it is placed in
+    `partial_missing_dict` mapping version -> list of missing artifact descriptions so the
+    runner can refuse unsafe automatic `--apply` or `--baseline`.
+    """
     detected = set()
+    partial = {}
 
     def has_column(table, column):
         cursor.execute(
@@ -134,6 +141,30 @@ def detect_existing_migrations(cursor, db_name):
         )
         return cursor.fetchone()[0] > 0
 
+    def has_table_allocation_3way_check():
+        cursor.execute(
+            "SELECT COUNT(*) "
+            "FROM information_schema.TABLE_CONSTRAINTS tc "
+            "JOIN information_schema.CHECK_CONSTRAINTS cc "
+            "  ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA "
+            " AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME "
+            "WHERE tc.TABLE_SCHEMA = %s "
+            "  AND tc.TABLE_NAME = 'table_allocation' "
+            "  AND tc.CONSTRAINT_TYPE = 'CHECK' "
+            "  AND LOCATE('reservation_id', LOWER(cc.CHECK_CLAUSE)) > 0 "
+            "  AND LOCATE('group_id', LOWER(cc.CHECK_CLAUSE)) > 0 "
+            "  AND LOCATE('offer_id', LOWER(cc.CHECK_CLAUSE)) > 0",
+            (db_name,),
+        )
+        return cursor.fetchone()[0] > 0
+
+    def classify(version, checks):
+        missing = [label for label, present in checks if not present]
+        if not missing:
+            detected.add(version)
+        elif len(missing) < len(checks):
+            partial[version] = missing
+
     if has_column("app_user", "password_hash"):
         detected.add("001_add_password_hash")
     if has_column("reservation", "active_flag") and has_procedure("book_table"):
@@ -142,22 +173,62 @@ def detect_existing_migrations(cursor, db_name):
         cursor.execute("SELECT COUNT(*) FROM dining_slot WHERE starts_at >= CURDATE()")
         if cursor.fetchone()[0] > 0:
             detected.add("003_seed_slots")
-    if (
-        has_table("group_booking")
-        and has_table("group_member")
-        and has_table("notification")
-        and has_column("table_allocation", "group_id")
-        and has_procedure("group_create")
-    ):
-        detected.add("004_group_bookings")
-    if (
-        has_table("event_outbox")
-        and has_procedure("enqueue_group_changed")
-        and has_trigger("group_status_changed_event")
-    ):
-        detected.add("005_group_outbox")
 
+    classify(
+        "004_group_bookings",
+        [
+            ("table:group_booking", has_table("group_booking")),
+            ("table:group_member", has_table("group_member")),
+            ("table:notification", has_table("notification")),
+            ("column:table_allocation.group_id", has_column("table_allocation", "group_id")),
+            ("procedure:group_create", has_procedure("group_create")),
+            ("procedure:group_respond", has_procedure("group_respond")),
+            ("procedure:group_confirm", has_procedure("group_confirm")),
+            ("procedure:group_cancel", has_procedure("group_cancel")),
+            ("procedure:group_expire", has_procedure("group_expire")),
+        ],
+    )
+
+    classify(
+        "005_group_outbox",
+        [
+            ("table:event_outbox", has_table("event_outbox")),
+            ("procedure:enqueue_group_changed", has_procedure("enqueue_group_changed")),
+            ("trigger:group_status_changed_event", has_trigger("group_status_changed_event")),
+        ],
+    )
+
+    classify(
+        "006_waiting_lists",
+        [
+            ("table:waitlist_entry", has_table("waitlist_entry")),
+            ("table:waitlist_offer", has_table("waitlist_offer")),
+            ("column:table_allocation.offer_id", has_column("table_allocation", "offer_id")),
+            ("check:table_allocation_3way_owner", has_table_allocation_3way_check()),
+            ("procedure:waitlist_promote_table", has_procedure("waitlist_promote_table")),
+            ("procedure:waitlist_join", has_procedure("waitlist_join")),
+            ("procedure:waitlist_leave", has_procedure("waitlist_leave")),
+            ("procedure:waitlist_respond", has_procedure("waitlist_respond")),
+            ("procedure:waitlist_expire", has_procedure("waitlist_expire")),
+        ],
+    )
+
+    return detected, partial
+
+
+def detect_existing_migrations(cursor, db_name):
+    """Inspect information_schema to detect which known migrations are completely present."""
+    detected, _ = inspect_schema_migrations(cursor, db_name)
     return detected
+
+
+def find_partial_blockers(all_migrations, recorded, partial):
+    """Return list of (version, missing_list) for migrations partially present in schema."""
+    blockers = []
+    for version, _ in all_migrations:
+        if version in partial and version not in recorded:
+            blockers.append((version, partial[version]))
+    return blockers
 
 
 def plan_apply(all_migrations, recorded, detected):
@@ -226,12 +297,19 @@ def main(argv=None):
         cur = conn.cursor()
         migrations = discover_migrations()
         recorded = get_recorded_migrations(cur, db_name)
-        detected = detect_existing_migrations(cur, db_name)
+        detected, partial = inspect_schema_migrations(cur, db_name)
+        partial_blockers = find_partial_blockers(migrations, recorded, partial)
 
         if args.status:
             print(f"Database: {db_name}")
             for version, _ in migrations:
-                if version in recorded:
+                if version in partial and version in recorded:
+                    missing = ", ".join(partial[version])
+                    state = f"APPLIED (recorded) — WARNING: INCOMPLETE (missing: {missing})"
+                elif version in partial:
+                    missing = ", ".join(partial[version])
+                    state = f"PARTIAL (missing: {missing}; manual recovery required)"
+                elif version in recorded:
                     state = "APPLIED (recorded)"
                 elif version in detected:
                     state = "PRESENT IN SCHEMA (run --baseline before --apply)"
@@ -243,6 +321,22 @@ def main(argv=None):
         cur.execute(SCHEMA_MIGRATIONS_DDL)
         conn.commit()
         recorded = get_recorded_migrations(cur, db_name)
+        partial_blockers = find_partial_blockers(migrations, recorded, partial)
+
+        if partial_blockers:
+            print(
+                "REFUSED: Partial / incomplete migration installation detected in schema:",
+                file=sys.stderr,
+            )
+            for version, missing in partial_blockers:
+                print(f"  {version}: missing {', '.join(missing)}", file=sys.stderr)
+            print(
+                "MySQL DDL statements commit implicitly; do not blindly rerun or baseline an "
+                "incomplete migration. Back up the database, restore or complete missing objects "
+                "manually, then re-check with `python db/migrate.py --status`.",
+                file=sys.stderr,
+            )
+            return 2
 
         if args.baseline:
             added = 0
