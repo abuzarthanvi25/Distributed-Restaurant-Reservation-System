@@ -175,6 +175,27 @@
     var markedUpTo = 0;     // highest id already marked read on the server
     var NOTIF_POLL_MS = 15000;
 
+    // "5 min ago" style label; the full date goes in the tooltip.
+    function timeAgo(iso) {
+        var then = new Date(iso);
+        if (isNaN(then.getTime())) { return ''; }
+        var sec = Math.max(0, Math.round((Date.now() - then.getTime()) / 1000));
+        if (sec < 60) { return 'just now'; }
+        var min = Math.floor(sec / 60);
+        if (min < 60) { return min + ' min ago'; }
+        var hr = Math.floor(min / 60);
+        if (hr < 24) { return hr + ' h ago'; }
+        var days = Math.floor(hr / 24);
+        if (days === 1) { return 'yesterday'; }
+        if (days < 7) { return days + ' days ago'; }
+        return then.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    }
+
+    function refreshTimes() {
+        var els = document.querySelectorAll('#notif-list time[datetime]');
+        for (var i = 0; i < els.length; i++) { els[i].textContent = timeAgo(els[i].getAttribute('datetime')); }
+    }
+
     function renderServerFeed(feed) {
         var list = document.getElementById('notif-list');
         var empty = document.getElementById('notif-empty');
@@ -193,6 +214,14 @@
                 item.appendChild(node);
             }
             node.textContent = n.message;
+            if (n.createdAt) {
+                var when = document.createElement('time');
+                when.className = 'notif-time';
+                when.setAttribute('datetime', n.createdAt);
+                when.title = new Date(n.createdAt).toLocaleString();
+                when.textContent = timeAgo(n.createdAt);
+                node.appendChild(when);
+            }
             list.appendChild(item);
             if (n.id > newestId) { newestId = n.id; }
         });
@@ -252,6 +281,7 @@
 
         loadNotifications();
         setInterval(loadNotifications, NOTIF_POLL_MS);
+        setInterval(refreshTimes, 60000);
         document.addEventListener('visibilitychange', loadNotifications);
 
         // A group event usually comes with a new notification, so look for it right away.

@@ -1,6 +1,6 @@
 package it.unipi.dsmt.gatherseatweb.model;
 
-/** One in-app notification. createdAt is a local ISO-8601 string; link is a path inside the app, or null. */
+/** One in-app notification. createdAt is a UTC instant in ISO-8601 (ends in Z); link is a path inside the app, or null. */
 public class Notification {
 
     private final long id;
