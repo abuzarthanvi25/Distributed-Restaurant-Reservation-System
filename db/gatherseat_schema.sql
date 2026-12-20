@@ -126,3 +126,20 @@ CREATE TABLE IF NOT EXISTS command_result (
     FOREIGN KEY (customer_id) REFERENCES app_user(id),
     FOREIGN KEY (reservation_id) REFERENCES reservation(id)
 );
+
+CREATE TABLE IF NOT EXISTS event_outbox (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    event_id CHAR(36) NOT NULL UNIQUE,
+    restaurant_id BIGINT NOT NULL,
+    routing_key VARCHAR(160) NOT NULL,
+    payload JSON NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    published_at TIMESTAMP(6) NULL,
+    INDEX idx_outbox_pending (published_at, restaurant_id, id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version VARCHAR(64) PRIMARY KEY,
+    description VARCHAR(255) NOT NULL,
+    applied_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB;

@@ -119,6 +119,15 @@ class GroupBookingRules(unittest.TestCase):
         conn = connect()
         cur = conn.cursor()
         ids = ",".join(str(c) for c in cls.customers)
+        cur.execute(
+            "SELECT COUNT(*) FROM information_schema.TABLES "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'event_outbox'"
+        )
+        if cur.fetchone()[0] > 0:
+            cur.execute(
+                f"DELETE FROM event_outbox WHERE CAST(payload->>'$.group_id' AS UNSIGNED) IN "
+                f"(SELECT id FROM group_booking WHERE organizer_id IN ({ids}))"
+            )
         cur.execute(f"DELETE FROM notification WHERE user_id IN ({ids})")
         cur.execute(f"DELETE FROM command_result WHERE customer_id IN ({ids})")
         cur.execute(
@@ -319,6 +328,8 @@ class GroupBrokerRoundTrip(unittest.TestCase):
             self.skipTest("GATHERSEAT_AMQP_PASSWORD is not set")
 
         slot = GroupBookingRules.new_slot(GroupBookingRules())
+        req_id = f"{PREFIX}-amqp-create"
+        created_gid = None
         try:
             conn = pika.BlockingConnection(pika.ConnectionParameters(
                 host=os.getenv("GATHERSEAT_AMQP_HOST", "127.0.0.1"),
@@ -326,7 +337,6 @@ class GroupBrokerRoundTrip(unittest.TestCase):
                 credentials=pika.PlainCredentials(os.getenv("GATHERSEAT_AMQP_USER", "gatherseat"), amqp_pw),
             ))
             ch = conn.channel()
-            req_id = f"{PREFIX}-amqp-create"
             cmd = {
                 "request_id": req_id,
                 "operation": "group_create",
@@ -348,8 +358,30 @@ class GroupBrokerRoundTrip(unittest.TestCase):
             conn.close()
             self.assertTrue(result_box, "No reply received from Erlang worker")
             self.assertEqual("GROUP_CREATED", result_box[0]["code"])
+            created_gid = result_box[0].get("group_id")
         finally:
-            pass
+            db_conn = connect()
+            try:
+                cur = db_conn.cursor()
+                if created_gid is not None:
+                    cur.execute(
+                        "SELECT COUNT(*) FROM information_schema.TABLES "
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'event_outbox'"
+                    )
+                    if cur.fetchone()[0] > 0:
+                        cur.execute(
+                            "DELETE FROM event_outbox WHERE CAST(payload->>'$.group_id' AS UNSIGNED) = %s",
+                            (created_gid,),
+                        )
+                    cur.execute("DELETE FROM table_allocation WHERE group_id = %s", (created_gid,))
+                    cur.execute("DELETE FROM group_member WHERE group_id = %s", (created_gid,))
+                    cur.execute("DELETE FROM group_booking WHERE id = %s", (created_gid,))
+                cur.execute("DELETE FROM command_result WHERE request_id = %s", (req_id,))
+                cur.execute("DELETE FROM restaurant_slot WHERE slot_id = %s", (slot,))
+                cur.execute("DELETE FROM dining_slot WHERE id = %s", (slot,))
+                db_conn.commit()
+            finally:
+                db_conn.close()
 
 
 if __name__ == "__main__":
