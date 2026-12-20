@@ -11,9 +11,9 @@
  *
  * Backend endpoint: /ws/events
  *
- * NOTE:
- * autoConnect is false until the Java WebSocket endpoint
- * has been implemented.
+ * Pages listen with GSEvents.on(type, callback). The extra type "reconnected"
+ * is dispatched after a lost connection comes back, so a page can refetch
+ * whatever it may have missed meanwhile.
  */
 
 const GSEvents = (() => {
@@ -24,7 +24,7 @@ const GSEvents = (() => {
 
     const CONFIG = {
         endpoint: "/ws/events",
-        autoConnect: false,
+        autoConnect: true,
         reconnectDelay: 1000,
         maxReconnectDelay: 30000
     };
@@ -135,8 +135,13 @@ const GSEvents = (() => {
     function handleOpen() {
         console.info("[GatherSeat] WebSocket connected");
 
+        const wasReconnect = reconnectAttempts > 0;
         reconnectAttempts = 0;
         updateStatus("connected");
+
+        if (wasReconnect) {
+            dispatch("reconnected", { type: "reconnected" });
+        }
     }
 
     function handleMessage(event) {

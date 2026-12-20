@@ -254,6 +254,17 @@
         setInterval(loadNotifications, NOTIF_POLL_MS);
         document.addEventListener('visibilitychange', loadNotifications);
 
+        // A group event usually comes with a new notification, so look for it right away.
+        if (typeof GSEvents !== 'undefined') {
+            var bellTimer = null;
+            var refetchBell = function () {
+                clearTimeout(bellTimer);
+                bellTimer = setTimeout(loadNotifications, 300);
+            };
+            GSEvents.on('group_changed', refetchBell);
+            GSEvents.on('reconnected', refetchBell);
+        }
+
         // Live events: show them in the bell. Every typed message with text is listed.
         if (typeof GSEvents !== 'undefined') {
             ['notification', 'echo'].forEach(function (type) {

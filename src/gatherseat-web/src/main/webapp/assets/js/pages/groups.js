@@ -150,5 +150,16 @@ document.addEventListener('DOMContentLoaded', function () {
     setInterval(function () { if (!document.hidden) { load(); } }, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { load(); } });
 
+    // Live updates: any group change may affect the list, so fetch it again (polling stays as a fallback).
+    var refetchTimer = null;
+    function refetchSoon() {
+        clearTimeout(refetchTimer);
+        refetchTimer = setTimeout(load, 300);
+    }
+    if (typeof GSEvents !== 'undefined') {
+        GSEvents.on('group_changed', refetchSoon);
+        GSEvents.on('reconnected', refetchSoon);
+    }
+
     load();
 });
