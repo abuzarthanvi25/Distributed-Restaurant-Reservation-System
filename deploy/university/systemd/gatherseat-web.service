@@ -1,0 +1,39 @@
+# GatherSeat Java / Apache Tomcat 11 systemd unit for Ubuntu 24.04
+#
+# Install on the chosen web host as:
+#   /etc/systemd/system/gatherseat-web.service
+#
+# Prerequisites:
+#   * Java 21+ JRE/JDK (reuse the VM's pre-installed Java if `java -version` >= 21; set JAVA_HOME in web.env if needed)
+#   * Apache Tomcat 11 extracted to CATALINA_HOME (default /opt/tomcat11) with ROOT.war deployed
+#   * /etc/gatherseat/web.env created from deploy/university/env/web.env.example (chmod 600, owned by tomcat)
+
+[Unit]
+Description=GatherSeat Java Web Application (Apache Tomcat 11)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tomcat
+Group=tomcat
+Environment=CATALINA_HOME=/opt/tomcat11
+Environment=CATALINA_BASE=/opt/tomcat11
+EnvironmentFile=/etc/gatherseat/web.env
+WorkingDirectory=/opt/tomcat11
+ExecStart=/bin/bash -c 'exec "${CATALINA_HOME}/bin/catalina.sh" run'
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+# Hard memory ceiling for 1.9 GiB RAM VM with 0 swap (JVM heap capped via CATALINA_OPTS in web.env)
+MemoryMax=550M
+LimitNOFILE=4096
+
+# Keep logs in journald (configure SystemMaxUse=100M in /etc/systemd/journald.conf)
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gatherseat-web
+
+[Install]
+WantedBy=multi-user.target

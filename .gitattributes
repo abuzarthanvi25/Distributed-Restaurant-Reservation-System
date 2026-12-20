@@ -1,1 +1,8 @@
 src/erlang/config/vm.args text eol=lf
+deploy/university/**/*.sh text eol=lf
+deploy/university/**/*.service text eol=lf
+deploy/university/**/*.cnf text eol=lf
+deploy/university/**/*.conf text eol=lf
+deploy/university/**/*.example text eol=lf
+deploy/university/**/Dockerfile* text eol=lf
+deploy/university/**/*.Dockerfile text eol=lf
