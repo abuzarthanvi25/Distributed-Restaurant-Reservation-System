@@ -1,0 +1,19 @@
+[Unit]
+Description=GatherSeat Erlang reservation worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gatherseat
+Group=gatherseat
+WorkingDirectory=/opt/gatherseat/worker
+EnvironmentFile=/etc/gatherseat/worker.env
+ExecStart=/opt/gatherseat/worker/bin/gatherseat_worker foreground
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
