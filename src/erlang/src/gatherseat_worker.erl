@@ -11,6 +11,7 @@
 %%   src/dispatch/  gw_dispatch          decodes a message and routes it by `operation`
 %%   src/cancel/    gw_cancel            pure handling of the `cancel` command
 %%   src/booking/   gw_booking           pure handling of the `book` command
+%%   src/outbox/    gw_outbox            confirmed transactional event publication
 %%   src/group/     gw_groups, gw_group, gw_group_sup, gw_group_recovery
 %%                  supervised group lifecycles and persisted deadline recovery
 %%   src/db/        gw_db                MySQL access (stored procedures)
@@ -49,7 +50,8 @@ init([]) ->
         gw_group_sup:child_spec(),
         gw_group_recovery:child_spec(),
         gw_consumer_sup:child_spec(),
-        gw_health_http:child_spec()
+        gw_health_http:child_spec(),
+        gw_outbox:child_spec()
     ],
     {ok, {#{strategy => rest_for_one, intensity => 5, period => 10}, Children}}.
 

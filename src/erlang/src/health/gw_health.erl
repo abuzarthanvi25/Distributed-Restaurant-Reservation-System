@@ -23,6 +23,7 @@ status() ->
       nodes => [node() | nodes()],
       otp_release => list_to_binary(erlang:system_info(otp_release)),
       uptime_seconds => element(1, erlang:statistics(wall_clock)) div 1000,
+      outbox => gw_outbox:status(),
       workers => #{expected => Expected, alive => Alive, ready => Ready,
                    restarts_total => Restarts, details => Details}}.
 

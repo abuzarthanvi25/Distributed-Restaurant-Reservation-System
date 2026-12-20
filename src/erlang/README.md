@@ -211,3 +211,11 @@ Note: `amqp_client` older than 4.3 does not compile on OTP 29 (`street-address` 
 
 See [GROUP_INTEGRATION.md](GROUP_INTEGRATION.md) for the group state machine,
 Java-compatible commands, SQL adapter handoff, tests and remaining integration dependency.
+
+## Group event publisher
+
+`gw_outbox` publishes committed group changes with mandatory routing and broker
+confirms. Apply migration 005 on existing databases. The health report includes
+`outbox.ready`, its published count and last error. See
+[GROUP_EVENTS.md](../../documentation/GROUP_EVENTS.md) for setup, live tests and
+the Java/WebSocket integration contract.

@@ -4,6 +4,7 @@
 
 -export([connect/0, cancel_booking/3, book_table/6]).
 -export([execute/1, load/2, pending/1, expire/2]).
+-export([outbox_begin/1, outbox_next/2, outbox_mark/2, outbox_commit/1, outbox_rollback/1]).
 
 %% Opens a MySQL connection linked to the calling process.
 connect() ->
@@ -120,3 +121,33 @@ with_group_db(Fun) ->
     catch
         Class:Reason -> {error, {Class, Reason}}
     end.
+
+
+%% Keep the claim locked until broker routing and publisher confirmation succeed.
+%% A second publisher skips this row. SQL rollback or a lost connection releases it.
+outbox_begin(Conn) ->
+    ok = mysql:query(Conn, <<"SET TRANSACTION ISOLATION LEVEL READ COMMITTED">>),
+    mysql:query(Conn, <<"START TRANSACTION">>).
+
+outbox_next(_Conn, []) -> empty;
+outbox_next(Conn, Restaurants) ->
+    Placeholders = lists:join(",", lists:duplicate(length(Restaurants), "?")),
+    Query = iolist_to_binary(["SELECT id, event_id, routing_key, payload FROM event_outbox ",
+        "WHERE published_at IS NULL AND restaurant_id IN (", Placeholders,
+        ") ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"]),
+    case mysql:query(Conn, Query, Restaurants) of
+        {ok, _, []} -> empty;
+        {ok, _, [[Id, EventId, Key, Payload]]} ->
+            {ok, #{id => Id, event_id => EventId, routing_key => Key, payload => Payload}};
+        Error -> error({outbox_claim, Error})
+    end.
+
+outbox_mark(Conn, Id) ->
+    ok = mysql:query(Conn, <<"UPDATE event_outbox SET published_at = CURRENT_TIMESTAMP(6) "
+                            "WHERE id = ? AND published_at IS NULL">>, [Id]),
+    case mysql:affected_rows(Conn) of
+        1 -> ok;
+        Other -> error({outbox_mark_count, Other})
+    end.
+outbox_commit(Conn) -> mysql:query(Conn, <<"COMMIT">>).
+outbox_rollback(Conn) -> mysql:query(Conn, <<"ROLLBACK">>).

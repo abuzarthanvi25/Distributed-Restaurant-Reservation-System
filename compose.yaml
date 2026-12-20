@@ -14,6 +14,7 @@ services:
       - ./db/gatherseat_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ./db/booking_commands.sql:/docker-entrypoint-initdb.d/02_commands.sql:ro
       - ./db/sample_data.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+      - ./db/migrations/005_group_outbox.sql:/docker-entrypoint-initdb.d/04_group_outbox.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 10s
@@ -47,6 +48,7 @@ services:
       GATHERSEAT_DB_PASSWORD: ${GATHERSEAT_DB_PASSWORD:?Set database password}
       GATHERSEAT_AMQP_HOST: rabbitmq
       GATHERSEAT_AMQP_PASSWORD: ${GATHERSEAT_AMQP_PASSWORD:?Set RabbitMQ password}
+      GATHERSEAT_EVENT_EXCHANGE: ${GATHERSEAT_EVENT_EXCHANGE:-gatherseat.events.v1}
       GATHERSEAT_RESTAURANT_IDS: "1,2,3,4,5,6"
       GATHERSEAT_HEALTH_PORT: "8090"
     ports:
