@@ -1,0 +1,45 @@
+# GatherSeat low-resource MySQL configuration for Ubuntu 24.04 university VMs
+# Target VM envelope: 1 vCPU, ~1.9 GiB RAM, ~3.4 GB free disk, 0 swap.
+#
+# Install on the chosen MySQL host as:
+#   /etc/mysql/mysql.conf.d/99-gatherseat.cnf
+#
+# IMPORTANT:
+#   Replace `bind-address` with the MySQL VM's private VPN IP (for example 10.2.1.29)
+#   so remote GatherSeat hosts (web + Erlang workers) can connect over the OpenVPN subnet
+#   without exposing port 3306 unnecessarily.
+
+[mysqld]
+# Replace with this VM's private OpenVPN address (e.g. 10.2.1.29) before starting MySQL.
+bind-address = 127.0.0.1
+port = 3306
+
+# Disable X Protocol plugin (saves RAM and port 33060; GatherSeat uses standard TCP 3306)
+mysqlx = 0
+
+# Disable binary logging to prevent unbounded disk growth on 3.4 GB storage and avoid
+# binary-log routine creator restrictions when applying triggers/procedures.
+skip-log-bin
+
+# Disable performance_schema to save ~150-250 MB RAM on 1.9 GiB VMs with no swap.
+performance_schema = OFF
+
+# Conservative InnoDB sizing for 1.9 GiB RAM (leaves ample headroom for OS + co-located worker)
+innodb_buffer_pool_size = 256M
+innodb_redo_log_capacity = 64M
+innodb_flush_log_at_trx_commit = 1
+innodb_lock_wait_timeout = 15
+
+# Connection and per-session buffer caps
+# (HikariCP max=10 + ~6-12 Erlang consumer/outbox connections + admin/test headroom)
+max_connections = 60
+table_open_cache = 256
+tmp_table_size = 16M
+max_heap_table_size = 16M
+sort_buffer_size = 512K
+read_buffer_size = 256K
+
+# Keep error logging concise on small disks
+log_error_verbosity = 2
+character-set-server = utf8mb4
+collation-server = utf8mb4_0900_ai_ci

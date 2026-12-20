@@ -1,5 +1,7 @@
 .venv/
 .env
+deploy/university/env/*.env
+!deploy/university/env/*.env.example
 __pycache__/
 *.pyc
 # Erlang worker build output

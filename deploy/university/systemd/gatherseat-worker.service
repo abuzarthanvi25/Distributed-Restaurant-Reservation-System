@@ -1,0 +1,41 @@
+# GatherSeat Erlang/OTP Reservation Worker systemd unit for Ubuntu 24.04
+#
+# Install on each chosen Erlang worker host as:
+#   /etc/systemd/system/gatherseat-worker.service
+#
+# Prerequisites:
+#   * Compiled OTP 27+ `gatherseat_worker` release installed in /opt/gatherseat-worker
+#     (either built with the VM's existing Erlang/OTP if `erl` >= OTP 27, or built as a
+#     self-contained Ubuntu 24.04 release with `include_erts: true`)
+#   * /etc/gatherseat/worker.env created from deploy/university/env/worker.env.example
+#     (chmod 600, owned by gatherseat)
+#   * Ensure config/vm.args inside the release uses LF line endings.
+
+[Unit]
+Description=GatherSeat Erlang/OTP Reservation Worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gatherseat
+Group=gatherseat
+Environment=HOME=/var/lib/gatherseat-worker
+EnvironmentFile=/etc/gatherseat/worker.env
+WorkingDirectory=/opt/gatherseat-worker
+ExecStart=/opt/gatherseat-worker/bin/gatherseat_worker foreground
+ExecStop=/opt/gatherseat-worker/bin/gatherseat_worker stop
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+
+# Hard memory ceiling for 1.9 GiB RAM VM with 0 swap
+MemoryMax=256M
+LimitNOFILE=4096
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gatherseat-worker
+
+[Install]
+WantedBy=multi-user.target

@@ -53,6 +53,32 @@
       "actor_id": 1,
       "restaurant_id": 1,
       "group_id": 7
+    },
+    "waitlist_join": {
+      "_status": "proposed_pending_erlang_java_integration",
+      "request_id": "wjoin-1-unique-token",
+      "operation": "waitlist_join",
+      "actor_id": 1,
+      "restaurant_id": 1,
+      "slot_id": 1,
+      "guests": 2
+    },
+    "waitlist_leave": {
+      "_status": "proposed_pending_erlang_java_integration",
+      "request_id": "wleave-9-1-unique-token",
+      "operation": "waitlist_leave",
+      "actor_id": 1,
+      "restaurant_id": 1,
+      "entry_id": 9
+    },
+    "waitlist_respond": {
+      "_status": "proposed_pending_erlang_java_integration",
+      "request_id": "wrespond-4-1-unique-token",
+      "operation": "waitlist_respond",
+      "actor_id": 1,
+      "restaurant_id": 1,
+      "offer_id": 4,
+      "response": "accept"
     }
   },
   "reply_example": {
@@ -211,6 +237,100 @@
         "request_id": "gcancel-7-1-unique-token",
         "code": "GROUP_CLOSED"
       }
+    },
+    "waitlist_join": {
+      "_status": "proposed_pending_erlang_java_integration",
+      "WAITLIST_JOINED": {
+        "request_id": "wjoin-1-unique-token",
+        "code": "WAITLIST_JOINED",
+        "entry_id": 9,
+        "guests": 2,
+        "position": 1
+      },
+      "TABLE_AVAILABLE": {
+        "request_id": "wjoin-1-unique-token",
+        "code": "TABLE_AVAILABLE"
+      },
+      "ALREADY_ON_WAITLIST": {
+        "request_id": "wjoin-1-unique-token",
+        "code": "ALREADY_ON_WAITLIST"
+      },
+      "MEMBER_SLOT_CONFLICT": {
+        "request_id": "wjoin-1-unique-token",
+        "code": "MEMBER_SLOT_CONFLICT"
+      },
+      "NO_COMPATIBLE_TABLE": {
+        "request_id": "wjoin-1-unique-token",
+        "code": "NO_COMPATIBLE_TABLE"
+      },
+      "SLOT_UNAVAILABLE": {
+        "request_id": "wjoin-1-unique-token",
+        "code": "SLOT_UNAVAILABLE"
+      },
+      "REJECTED": {
+        "request_id": "wjoin-1-unique-token",
+        "code": "REJECTED",
+        "message": "Request ID reused with different parameters"
+      }
+    },
+    "waitlist_leave": {
+      "_status": "proposed_pending_erlang_java_integration",
+      "WAITLIST_LEFT": {
+        "request_id": "wleave-9-1-unique-token",
+        "code": "WAITLIST_LEFT",
+        "entry_id": 9
+      },
+      "WAITLIST_CLOSED": {
+        "request_id": "wleave-9-1-unique-token",
+        "code": "WAITLIST_CLOSED"
+      },
+      "WAITLIST_NOT_FOUND": {
+        "request_id": "wleave-9-1-unique-token",
+        "code": "WAITLIST_NOT_FOUND"
+      },
+      "REJECTED": {
+        "request_id": "wleave-9-1-unique-token",
+        "code": "REJECTED",
+        "message": "Request ID reused with different parameters"
+      }
+    },
+    "waitlist_respond": {
+      "_status": "proposed_pending_erlang_java_integration",
+      "OFFER_ACCEPTED": {
+        "request_id": "wrespond-4-1-unique-token",
+        "code": "OFFER_ACCEPTED",
+        "offer_id": 4,
+        "entry_id": 9,
+        "reservation_id": 15,
+        "table_id": 2
+      },
+      "OFFER_DECLINED": {
+        "request_id": "wrespond-4-1-unique-token",
+        "code": "OFFER_DECLINED",
+        "offer_id": 4,
+        "entry_id": 9
+      },
+      "OFFER_EXPIRED": {
+        "request_id": "wrespond-4-1-unique-token",
+        "code": "OFFER_EXPIRED"
+      },
+      "OFFER_CLOSED": {
+        "request_id": "wrespond-4-1-unique-token",
+        "code": "OFFER_CLOSED"
+      },
+      "OFFER_NOT_FOUND": {
+        "request_id": "wrespond-4-1-unique-token",
+        "code": "OFFER_NOT_FOUND"
+      },
+      "MEMBER_SLOT_CONFLICT": {
+        "request_id": "wrespond-4-1-unique-token",
+        "code": "MEMBER_SLOT_CONFLICT"
+      },
+      "REJECTED": {
+        "request_id": "wrespond-4-1-unique-token",
+        "code": "REJECTED",
+        "message": "Request ID reused with different parameters"
+      }
     }
   },
   "notes": [
@@ -218,6 +338,9 @@
     "Repeating a book command with the same request_id returns the stored result and never books twice.",
     "A timeout on the caller's side means the outcome is unknown: retry with the same request_id.",
     "Apply db/migrations/005_group_outbox.sql on existing volumes before rebuilding the worker. Fresh volumes load it from Compose.",
+    "Apply db/migrations/006_waiting_lists.sql via `python db/migrate.py --apply` on existing volumes to add waiting-list tables and procedures. Fresh volumes load them from Compose.",
+    "Waiting-list commands (waitlist_join, waitlist_leave, waitlist_respond) and the waitlist_changed event are PROVISIONAL proposals documented here for Mohamed and Abuzar to review before Erlang/Java wiring. Provisional SQL defaults: 10-minute offer deadline, FIFO among compatible WAITING entries, TABLE_AVAILABLE when a fitting table is free, active offers block conflicting bookings across restaurants, and single-offer-per-entry lifecycle.",
+    "Phase 2 persists waiting-list alerts in the MySQL notification table only. Do NOT enqueue waitlist_changed into event_outbox until Mohamed updates gw_outbox for multi-event AMQP types and Abuzar binds a consumer queue, otherwise mandatory routing would head-of-line block group_changed events.",
     "Each Tomcat instance should bind its own events queue to restaurant.*.group_changed so every instance can notify its own authenticated sessions.",
     "Group events use publisher confirms and mandatory routing. An unroutable event stays pending.",
     "Keep polling after adding WebSocket handlers. Events and WebSockets can be repeated or missed."
@@ -250,6 +373,34 @@
         "cancellation",
         "expiry",
         "confirmed reservation cancellation"
+      ]
+    },
+    "waitlist_changed": {
+      "_status": "proposed_not_active_in_outbox",
+      "routing_key": "restaurant.<restaurant_id>.waitlist_changed",
+      "payload": {
+        "version": 1,
+        "event_id": "stable-uuid-from-event-outbox",
+        "type": "waitlist_changed",
+        "user_ids": [
+          1
+        ],
+        "entry_id": 9,
+        "offer_id": 4,
+        "restaurant_id": 1,
+        "slot_id": 28,
+        "status": "OFFERED",
+        "reservation_id": null
+      },
+      "delivery": "at_least_once",
+      "semantics": "Proposed invalidation event once gw_outbox supports dynamic AMQP event types and Tomcat binds restaurant.*.waitlist_changed. Phase 2 persists alerts in MySQL notification only.",
+      "recipients": "Only the waiting-list customer listed in user_ids. Strip user_ids before forwarding to a browser.",
+      "coverage": [
+        "offer_created",
+        "offer_accepted",
+        "offer_declined",
+        "offer_expired",
+        "waitlist_left"
       ]
     }
   }
