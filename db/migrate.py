@@ -213,6 +213,18 @@ def inspect_schema_migrations(cursor, db_name):
         ],
     )
 
+    classify(
+        "007_floor_plan",
+        [
+            ("table:dining_area", has_table("dining_area")),
+            ("column:dining_table.area_id", has_column("dining_table", "area_id")),
+            ("column:dining_table.shape", has_column("dining_table", "shape")),
+            ("column:dining_table.placement", has_column("dining_table", "placement")),
+            ("column:dining_table.pos_col", has_column("dining_table", "pos_col")),
+            ("column:dining_table.width", has_column("dining_table", "width")),
+        ],
+    )
+
     return detected, partial
 
 

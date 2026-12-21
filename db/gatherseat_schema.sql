@@ -12,12 +12,31 @@ CREATE TABLE IF NOT EXISTS restaurant (
     city VARCHAR(100) NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS dining_area (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    restaurant_id BIGINT NOT NULL,
+    name VARCHAR(60) NOT NULL,
+    kind ENUM('HALL', 'PATIO', 'TERRACE', 'PRIVATE', 'BAR') NOT NULL DEFAULT 'HALL',
+    sort_order INT NOT NULL DEFAULT 0,
+    FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+    UNIQUE KEY uq_area_name (restaurant_id, name)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS dining_table (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     restaurant_id BIGINT NOT NULL,
     table_number INT NOT NULL,
     capacity INT NOT NULL,
+    -- Floor plan (migration 007). Display only: booking never reads these. width = 0 means "not laid out yet".
+    area_id BIGINT NULL,
+    shape ENUM('ROUND', 'SQUARE', 'RECTANGLE') NULL,
+    placement ENUM('STANDARD', 'WINDOW', 'BOOTH', 'BAR', 'OUTDOOR', 'PRIVATE') NOT NULL DEFAULT 'STANDARD',
+    pos_col SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    pos_row SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    width SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    height SMALLINT UNSIGNED NOT NULL DEFAULT 0,
     FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+    CONSTRAINT fk_table_area FOREIGN KEY (area_id) REFERENCES dining_area(id),
     UNIQUE KEY uq_restaurant_table (restaurant_id, table_number),
     CHECK (capacity > 0)
 );
