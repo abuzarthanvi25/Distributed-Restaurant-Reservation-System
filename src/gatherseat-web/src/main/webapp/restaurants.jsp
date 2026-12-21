@@ -123,32 +123,22 @@
         </button>
     </div>
     <div class="fd-body">
-        <div class="fd-main">
-            <p id="floor-message" class="muted" role="status" hidden></p>
+        <p id="floor-message" class="muted" role="status" hidden></p>
+        <div class="fd-top">
             <div id="floor-tabs" class="floor-tabs" role="tablist" aria-label="Areas of the restaurant"></div>
-            <div id="floor-scroll" class="floor-scroll"><div id="floor-canvas" class="floor-canvas"></div></div>
-            <p id="floor-hint" class="muted" hidden>Swipe sideways to see the whole room.</p>
+            <div id="floor-stat" class="fd-stat" aria-live="polite"></div>
         </div>
-        <aside class="fd-side">
-            <div id="floor-detail" class="floor-detail" aria-live="polite"></div>
-            <div>
-                <h3>Legend</h3>
-                <ul id="floor-legend" class="floor-legend" aria-label="Table colours">
-                    <li><span class="swatch ft-free"></span>Available</li>
-                    <li><span class="swatch ft-small"></span>Too small for your party</li>
-                    <li><span class="swatch ft-taken"></span>Taken</li>
-                    <li><span class="swatch ft-yours"></span>Yours</li>
-                </ul>
-            </div>
-        </aside>
+        <div id="floor-scroll" class="floor-scroll"><div id="floor-canvas" class="floor-canvas"></div></div>
+        <p id="floor-hint" class="muted" hidden>Swipe sideways to see the whole room.</p>
     </div>
     <div class="fd-foot">
+        <p id="floor-detail" class="floor-detail" aria-live="polite"></p>
         <button type="button" id="floor-done" class="btn">Done</button>
     </div>
 </dialog>
 
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221f"></script>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221f"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221i"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221i"></script>
 </body>
 </html>

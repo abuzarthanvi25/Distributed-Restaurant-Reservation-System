@@ -8,10 +8,13 @@
 var GSFloor = (function () {
     'use strict';
 
-    var MIN_CELL = 26;                   // px per grid cell: never smaller than this (the plan scrolls instead)
-    var MAX_CELL = 54;                   // ... and never bigger than this
+    var MIN_CELL = 32;                   // px per grid cell: never smaller than this (the plan scrolls instead)
+    var MAX_CELL = 60;                   // ... and never bigger than this
+    var HEIGHT_FLOOR = 42;               // fitting the height never shrinks cells below this
     var STATE_TEXT = { FREE: 'available', TOO_SMALL: 'too small for your party', TAKEN: 'taken', YOURS: 'yours' };
     var STATE_CLASS = { FREE: 'ft-free', TOO_SMALL: 'ft-small', TAKEN: 'ft-taken', YOURS: 'ft-yours' };
+    var STATE_WORD = { FREE: 'Available', TOO_SMALL: 'Too small', TAKEN: 'Taken', YOURS: 'Your table' };
+    var PLACEMENT_SHORT = { WINDOW: 'Window', BOOTH: 'Booth', BAR: 'Bar', OUTDOOR: 'Outdoor', PRIVATE: 'Private' };
     var PLACEMENT_TEXT = {
         STANDARD: '', WINDOW: 'by the window', BOOTH: 'booth', BAR: 'at the bar', OUTDOOR: 'outdoors', PRIVATE: 'private'
     };
@@ -44,6 +47,7 @@ var GSFloor = (function () {
             detail: document.getElementById('floor-detail'),
             message: document.getElementById('floor-message'),
             hint: document.getElementById('floor-hint'),
+            stat: document.getElementById('floor-stat'),
             pickBox: document.getElementById('table-pick'),
             pickText: document.getElementById('table-pick-text'),
             openButton: document.getElementById('floor-open')
@@ -141,13 +145,17 @@ var GSFloor = (function () {
         });
     }
 
-    // One small chair per seat, half along the top edge and half along the bottom.
+    // One chair per seat along the two long sides of the table, like a real floor plan.
     function addChairs(button, table) {
-        var top = Math.ceil(table.seats / 2);
-        [[top, 'top'], [table.seats - top, 'bottom']].forEach(function (row) {
-            for (var i = 0; i < row[0]; i++) {
-                var chair = el('span', 'ft-chair ft-chair-' + row[1]);
-                chair.style.left = ((i + 0.5) / row[0] * 100) + '%';
+        var upright = table.height > table.width;
+        var first = Math.ceil(table.seats / 2);
+        var sides = upright ? [[first, 'left'], [table.seats - first, 'right']]
+                            : [[first, 'top'], [table.seats - first, 'bottom']];
+        sides.forEach(function (side) {
+            for (var i = 0; i < side[0]; i++) {
+                var chair = el('span', 'ft-chair ft-chair-' + side[1]);
+                var at = ((i + 0.5) / side[0] * 100) + '%';
+                if (upright) { chair.style.top = at; } else { chair.style.left = at; }
                 chair.setAttribute('aria-hidden', 'true');
                 button.appendChild(chair);
             }
@@ -161,9 +169,18 @@ var GSFloor = (function () {
         button.style.setProperty('--r', table.row);
         button.style.setProperty('--w', table.width);
         button.style.setProperty('--h', table.height);
+        if (table.height > table.width) { button.classList.add('is-upright'); }
+
+        // Like the reference: number at the top, seats and the status in words at the bottom, status bar on the edge.
         button.appendChild(el('span', 'ft-num', 'T' + table.number));
-        button.appendChild(el('span', 'ft-seats', seatsText(table.seats)));
+        var info = el('span', 'ft-info');
+        var facts = seatsText(table.seats) + (PLACEMENT_SHORT[table.placement] ? ' \u00b7 ' + PLACEMENT_SHORT[table.placement] : '');
+        info.appendChild(el('span', 'ft-seats', facts));
+        info.appendChild(el('span', 'ft-state', STATE_WORD[table.state] || table.state));
+        button.appendChild(info);
+        button.appendChild(el('span', 'ft-bar'));
         addChairs(button, table);
+
         var label = describe(table) + ', ' + (STATE_TEXT[table.state] || table.state);
         button.setAttribute('aria-label', label);
         button.title = label;
@@ -194,6 +211,7 @@ var GSFloor = (function () {
         ui.canvas.style.setProperty('--cols', Math.max(cols, 1));
         ui.canvas.style.setProperty('--rows', Math.max(rows, 1));
         ui.canvas.dataset.cols = String(Math.max(cols, 1));
+        ui.canvas.dataset.rows = String(Math.max(rows, 1));
         if (!area || area.tables.length === 0) { ui.canvas.appendChild(el('p', 'muted', 'No tables in this area.')); }
         fit();
         renderDetail();
@@ -203,9 +221,18 @@ var GSFloor = (function () {
     function fit() {
         if (!ui || !plan || !ui.dialog.open) { return; }
         var cols = parseInt(ui.canvas.dataset.cols || '1', 10);
+        var rows = parseInt(ui.canvas.dataset.rows || '1', 10);
         var style = window.getComputedStyle(ui.scroll);
         var room = ui.scroll.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        var cell = Math.max(MIN_CELL, Math.min(MAX_CELL, Math.floor(room / cols)));
+        var cell = Math.floor(room / cols);
+        // On wide screens also fit the height, so the whole room shows without scrolling.
+        if (window.innerWidth >= 900) {
+            var others = ui.dialog.offsetHeight - ui.scroll.offsetHeight;
+            var free = window.innerHeight - 32 - others - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+            var byHeight = Math.floor(free / rows);
+            if (byHeight < cell) { cell = Math.max(byHeight, HEIGHT_FLOOR); }   // below that, scroll instead
+        }
+        cell = Math.max(MIN_CELL, Math.min(MAX_CELL, cell));
         ui.canvas.style.setProperty('--cell', cell + 'px');
         ui.hint.hidden = cell * cols <= room;     // the plan is wider than the screen: tell people to swipe
     }
@@ -213,18 +240,24 @@ var GSFloor = (function () {
     function renderDetail() {
         var table = chosen === null ? null : find(chosen);
         var best = plan.suggestedTableId === null ? null : find(plan.suggestedTableId);
+        var free = 0;
+        var total = 0;
+        plan.areas.forEach(function (a) { free += a.open; total += a.total; });
+        ui.stat.textContent = '';
+        ui.stat.appendChild(el('span', 'fd-stat-value', free + '/' + total));
+        ui.stat.appendChild(el('span', 'fd-stat-label', 'tables free for ' + plan.guests + (plan.guests === 1 ? ' guest' : ' guests')));
+
         ui.detail.textContent = '';
         if (table) {
-            ui.detail.appendChild(el('h3', null, 'Selected'));
-            ui.detail.appendChild(el('p', 'fd-strong', describe(table)));
-            ui.detail.appendChild(el('p', 'muted',
-                'For now the table is assigned automatically, so this one is not held for you.'));
+            ui.detail.appendChild(el('span', null, 'Selected: '));
+            ui.detail.appendChild(el('strong', null, describe(table)));
+            ui.detail.appendChild(el('span', 'muted', '. For now the table is still assigned automatically.'));
+        } else if (best) {
+            ui.detail.appendChild(el('span', null, 'Best available: '));
+            ui.detail.appendChild(el('strong', null, describe(best)));
+            ui.detail.appendChild(el('span', 'muted', '. Booking assigns it automatically for now.'));
         } else {
-            ui.detail.appendChild(el('h3', null, 'Best available'));
-            ui.detail.appendChild(el('p', 'fd-strong', best ? describe(best) : 'No table is free for your party.'));
-            ui.detail.appendChild(el('p', 'muted',
-                'For ' + plan.guests + (plan.guests === 1 ? ' guest' : ' guests')
-                + '. Booking assigns this table automatically for now. Tap a free table to look at it.'));
+            ui.detail.appendChild(el('span', null, 'No table is free for your party at this time.'));
         }
     }
 
