@@ -138,7 +138,7 @@
 </dialog>
 
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221i"></script>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221i"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221j"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221j"></script>
 </body>
 </html>

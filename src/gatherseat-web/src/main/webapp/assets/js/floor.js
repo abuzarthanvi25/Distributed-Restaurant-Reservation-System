@@ -171,14 +171,13 @@ var GSFloor = (function () {
         button.style.setProperty('--h', table.height);
         if (table.height > table.width) { button.classList.add('is-upright'); }
 
-        // Like the reference: number at the top, seats and the status in words at the bottom, status bar on the edge.
+        // Like the reference: number at the top, seats and the status in words at the bottom, status bar on the edge (drawn in CSS).
         button.appendChild(el('span', 'ft-num', 'T' + table.number));
         var info = el('span', 'ft-info');
         var facts = seatsText(table.seats) + (PLACEMENT_SHORT[table.placement] ? ' \u00b7 ' + PLACEMENT_SHORT[table.placement] : '');
         info.appendChild(el('span', 'ft-seats', facts));
         info.appendChild(el('span', 'ft-state', STATE_WORD[table.state] || table.state));
         button.appendChild(info);
-        button.appendChild(el('span', 'ft-bar'));
         addChairs(button, table);
 
         var label = describe(table) + ', ' + (STATE_TEXT[table.state] || table.state);

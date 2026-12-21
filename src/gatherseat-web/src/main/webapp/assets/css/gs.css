@@ -626,7 +626,9 @@ dialog.floor-dialog::backdrop { background: var(--overlay); }
                padding: calc(var(--cell) * 0.18) calc(var(--cell) * 0.42) calc(var(--cell) * 0.18) calc(var(--cell) * 0.22);
                border: 1px solid var(--table-edge); border-radius: calc(var(--cell) * 0.22); background: var(--table);
                color: var(--ink); font: inherit; text-align: left; line-height: 1.2; cursor: pointer; overflow: visible;
-               box-shadow: 0 2px 6px rgb(0 0 0 / 35%); transition: transform 0.12s, box-shadow 0.12s; }
+               --bar: var(--st-taken); --lift: 0 2px 6px rgb(0 0 0 / 35%);
+               box-shadow: inset calc(var(--cell) * -0.2) 0 0 0 var(--bar), var(--lift);
+               transition: transform 0.12s, box-shadow 0.12s; }
 .floor-table.ft-round { border-radius: calc(var(--cell) * 0.6); }
 .floor-table.is-upright .ft-seats { white-space: normal; }
 .floor-table .ft-num { font-size: clamp(0.75rem, calc(var(--cell) * 0.34), 1.125rem); font-weight: 600; color: var(--ink-2); }
@@ -634,18 +636,15 @@ dialog.floor-dialog::backdrop { background: var(--overlay); }
 .floor-table .ft-seats { font-size: clamp(0.6875rem, calc(var(--cell) * 0.27), 0.9375rem); color: var(--ink); white-space: nowrap;
                          overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .floor-table .ft-state { font-size: clamp(0.75rem, calc(var(--cell) * 0.34), 1.1875rem); font-weight: 600; white-space: nowrap; }
-.floor-table .ft-bar { position: absolute; top: -1px; right: -1px; bottom: -1px; width: calc(var(--cell) * 0.2);
-                       border-radius: 0 calc(var(--cell) * 0.22) calc(var(--cell) * 0.22) 0; background: var(--st-taken); }
-.floor-table.ft-round .ft-bar { border-radius: 0 calc(var(--cell) * 0.6) calc(var(--cell) * 0.6) 0; }
 .floor-table.ft-free .ft-state { color: var(--st-free); }
-.floor-table.ft-free .ft-bar { background: var(--st-free); }
+.floor-table.ft-free { --bar: var(--st-free); }
 .floor-table.ft-taken .ft-state { color: var(--st-taken); }
-.floor-table.ft-taken .ft-bar { background: var(--st-taken); }
+.floor-table.ft-taken { --bar: var(--st-taken); }
 .floor-table.ft-small .ft-state { color: var(--st-small); }
-.floor-table.ft-small .ft-bar { background: var(--st-small); }
+.floor-table.ft-small { --bar: var(--st-small); }
 .floor-table.ft-yours .ft-state { color: var(--st-yours); }
-.floor-table.ft-yours .ft-bar { background: var(--st-yours); }
-.floor-table.ft-free:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgb(0 0 0 / 45%); }
+.floor-table.ft-yours { --bar: var(--st-yours); }
+.floor-table.ft-free:hover { transform: translateY(-2px); --lift: 0 6px 14px rgb(0 0 0 / 45%); }
 .floor-table.ft-taken, .floor-table.ft-small { cursor: not-allowed; }
 .floor-table.ft-taken .ft-num, .floor-table.ft-small .ft-num, .floor-table.ft-taken .ft-seats, .floor-table.ft-small .ft-seats { opacity: 0.75; }
 .floor-table.is-chosen { outline: 3px solid #fff; outline-offset: 3px; }
