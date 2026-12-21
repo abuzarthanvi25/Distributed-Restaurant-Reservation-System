@@ -648,6 +648,7 @@ dialog.floor-dialog::backdrop { background: var(--overlay); }
 .floor-table.ft-taken, .floor-table.ft-small { cursor: not-allowed; }
 .floor-table.ft-taken .ft-num, .floor-table.ft-small .ft-num, .floor-table.ft-taken .ft-seats, .floor-table.ft-small .ft-seats { opacity: 0.75; }
 .floor-table.is-chosen { outline: 3px solid #fff; outline-offset: 3px; }
+.floor-table.is-target { outline: 3px solid var(--st-yours); outline-offset: 5px; }
 .floor-table:focus-visible { outline: 3px solid #8ab4ff; outline-offset: 3px; }
 .ft-chair { position: absolute; background: var(--chair); border-radius: calc(var(--cell) * 0.16); pointer-events: none; }
 .ft-chair-top, .ft-chair-bottom { width: calc(var(--cell) * 0.9); height: calc(var(--cell) * 0.32); margin-left: calc(var(--cell) * -0.45); }
@@ -663,6 +664,10 @@ dialog.floor-dialog::backdrop { background: var(--overlay); }
 .fd-stat-value { font-size: 1.125rem; font-weight: 700; }
 .fd-stat-label { font-size: 0.875rem; color: var(--text-2); }
 
+
+.group-table { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3);
+               font-size: 0.9375rem; }
+.group-table .icon { margin-right: var(--s1); vertical-align: -3px; }
 
 /* ---------- 11. Motion ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -171,6 +171,8 @@ document.addEventListener('DOMContentLoaded', function () {
         details.appendChild(detail('pin', group.city));
         details.appendChild(detail('user', 'Organized by ' + (group.organizer ? 'you' : group.organizerName)));
 
+        renderTable();
+
         var badgeSlot = document.getElementById('group-badge');
         badgeSlot.textContent = '';
         badgeSlot.appendChild(badge(group.status));
@@ -180,6 +182,46 @@ document.addEventListener('DOMContentLoaded', function () {
         renderActions();
         updateCountdown();
     }
+
+    // ---- the table held for the group: where it is, and a button to see it on the map ----
+
+    var PLACEMENT = { WINDOW: 'by the window', BOOTH: 'booth', BAR: 'at the bar', OUTDOOR: 'outdoors', PRIVATE: 'private' };
+
+    function tableText(table) {
+        var parts = ['Table ' + table.number, table.seats + ' seats'];
+        if (table.area) { parts.push(table.area); }
+        if (PLACEMENT[table.placement]) { parts.push(PLACEMENT[table.placement]); }
+        return parts.join(' \u00b7 ');
+    }
+
+    function renderTable() {
+        var box = document.getElementById('group-table');
+        var text = document.getElementById('group-table-text');
+        var button = document.getElementById('group-table-open');
+        if (!group.table) { box.hidden = true; return; }
+        var live = group.status === 'PENDING' || group.status === 'CONFIRMED';
+        text.textContent = '';
+        text.appendChild(icon('layout'));
+        text.appendChild(document.createTextNode((live ? '' : 'Was ') + tableText(group.table)));
+        box.hidden = false;
+        // The map only exists for an upcoming time, and only matters while the table is still held.
+        button.hidden = !live || new Date(group.startsAt) <= new Date() || typeof GSFloor === 'undefined';
+    }
+
+    document.getElementById('group-table-open').addEventListener('click', function () {
+        if (!group || !group.table) { return; }
+        var start = new Date(group.startsAt);
+        var end = new Date(group.endsAt);
+        GSFloor.showTable({
+            restaurantId: group.restaurantId,
+            slotId: group.slotId,
+            guests: group.guests,
+            tableId: group.table.id,
+            title: 'Your group\u2019s table',
+            label: group.restaurantName + ' \u00b7 ' + longDate.format(start) + ' \u00b7 '
+                + timeFormat.format(start) + ' - ' + timeFormat.format(end)
+        });
+    });
 
     // ---- countdown (seconds come from the database clock, then count down locally) ----
 

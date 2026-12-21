@@ -3,6 +3,7 @@
    The booking summary shows one line ("Assigned automatically: Table 2 ...") and a "Choose a table" button.
    The button opens a large dialog that draws the areas (main hall, terrace, ...) and tables from
    GET /api/floor, scaled to fit the screen. Display only for now: the server still assigns the table.
+   The group page uses the same dialog read-only (showTable) to point out the table held for the group.
 ========================================= */
 
 var GSFloor = (function () {
@@ -26,6 +27,8 @@ var GSFloor = (function () {
     var chosen = null;                   // id of the table the customer tapped
     var request = 0;                     // lets a late reply for an older slot be ignored
     var observer = null;
+    var mode = 'choose';                 // 'choose' on the booking page, 'view' when showing a group's table
+    var target = null;                   // in 'view' mode: id of the table to point out
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -48,11 +51,12 @@ var GSFloor = (function () {
             message: document.getElementById('floor-message'),
             hint: document.getElementById('floor-hint'),
             stat: document.getElementById('floor-stat'),
-            pickBox: document.getElementById('table-pick'),
+            title: document.getElementById('floor-dialog-title'),
+            pickBox: document.getElementById('table-pick'),          // booking page only
             pickText: document.getElementById('table-pick-text'),
             openButton: document.getElementById('floor-open')
         };
-        ui.openButton.addEventListener('click', open);
+        if (ui.openButton) { ui.openButton.addEventListener('click', open); }
         document.getElementById('floor-close').addEventListener('click', close);
         document.getElementById('floor-done').addEventListener('click', close);
         // A click on the dark backdrop (the dialog element itself, outside its content) closes it.
@@ -103,6 +107,8 @@ var GSFloor = (function () {
     }
 
     function defaultArea() {
+        var aimed = mode === 'view' && target !== null ? find(target) : null;
+        if (aimed) { return areaOf(aimed).id; }
         var best = plan.suggestedTableId === null ? null : find(plan.suggestedTableId);
         var area = best ? areaOf(best) : null;
         return (area || plan.areas[0] || {}).id;
@@ -111,6 +117,7 @@ var GSFloor = (function () {
     // ---- the line in the booking summary ----
 
     function pick(text, canOpen) {
+        if (!ui.pickBox) { return; }
         ui.pickBox.hidden = false;
         ui.pickText.textContent = text;
         ui.openButton.hidden = !canOpen;
@@ -184,11 +191,12 @@ var GSFloor = (function () {
         button.setAttribute('aria-label', label);
         button.title = label;
         var pickable = table.state === 'FREE' || table.state === 'YOURS';
-        if (!pickable) { button.setAttribute('aria-disabled', 'true'); }
+        if (!pickable && mode !== 'view') { button.setAttribute('aria-disabled', 'true'); }
         if (table.id === chosen) { button.classList.add('is-chosen'); }
+        if (table.id === target) { button.classList.add('is-target'); }
         button.setAttribute('aria-pressed', String(table.id === chosen));
         button.addEventListener('click', function () {
-            if (!pickable) { return; }
+            if (!pickable && mode !== 'view') { return; }
             chosen = chosen === table.id ? null : table.id;
             renderCanvas();
         });
@@ -247,6 +255,18 @@ var GSFloor = (function () {
         ui.stat.appendChild(el('span', 'fd-stat-label', 'tables free for ' + plan.guests + (plan.guests === 1 ? ' guest' : ' guests')));
 
         ui.detail.textContent = '';
+        ui.stat.hidden = mode === 'view';
+        if (mode === 'view') {
+            var mineTable = find(target);
+            var shown = table || mineTable;
+            if (!shown) {
+                ui.detail.appendChild(el('span', null, 'The group\u2019s table is no longer on the map.'));
+                return;
+            }
+            ui.detail.appendChild(el('span', null, shown === mineTable ? 'Your group\u2019s table: ' : 'Table: '));
+            ui.detail.appendChild(el('strong', null, describe(shown)));
+            return;
+        }
         if (table) {
             ui.detail.appendChild(el('span', null, 'Selected: '));
             ui.detail.appendChild(el('strong', null, describe(table)));
@@ -309,6 +329,8 @@ var GSFloor = (function () {
     /** Starts watching one slot: fetches its floor plan and shows the summary line. */
     function track(restaurantId, slotId, guests, label) {
         if (!ready()) { return; }
+        mode = 'choose';
+        target = null;
         var sameSlot = ctx && ctx.restaurantId === restaurantId && ctx.slotId === slotId;
         ctx = { restaurantId: restaurantId, slotId: slotId, guests: guests, label: label };
         if (!sameSlot) { plan = null; areaId = null; chosen = null; }
@@ -318,11 +340,48 @@ var GSFloor = (function () {
 
     function open() {
         if (!ready() || !ctx || !plan) { return; }
+        ui.title.textContent = 'Choose your table';
         ui.sub.textContent = ctx.label + ' \u00b7 ' + ctx.guests + (ctx.guests === 1 ? ' guest' : ' guests');
         message('');
         if (!ui.dialog.open) { ui.dialog.showModal(); }
         render();
         load(true);                       // refresh quietly: somebody may have taken a table meanwhile
+    }
+
+    /**
+     * Read-only: opens the map of one slot with a given table pointed out (the group page uses it for the
+     * group's table). Tapping another table only describes it.
+     */
+    function showTable(options) {
+        if (!ready()) { return; }
+        mode = 'view';
+        target = options.tableId;
+        ctx = { restaurantId: options.restaurantId, slotId: options.slotId, guests: options.guests, label: options.label };
+        plan = null;
+        areaId = null;
+        chosen = null;
+        ui.title.textContent = options.title || 'Your table';
+        ui.sub.textContent = options.label;
+        ui.tabs.textContent = '';
+        ui.canvas.textContent = '';
+        ui.detail.textContent = '';
+        ui.stat.hidden = true;
+        message('Loading the table map\u2026');
+        if (!ui.dialog.open) { ui.dialog.showModal(); }
+        var mine = ++request;
+        var url = '/api/floor?restaurantId=' + encodeURIComponent(ctx.restaurantId)
+            + '&slotId=' + encodeURIComponent(ctx.slotId) + '&guests=' + encodeURIComponent(ctx.guests);
+        window.GS.api(url).then(function (body) {
+            if (mine !== request) { return; }
+            plan = body.data;
+            areaId = defaultArea();
+            render();
+        }).catch(function (error) {
+            if (mine !== request) { return; }
+            message(error && error.status === 404
+                ? 'This time has passed, so the table map is no longer shown.'
+                : 'The table map could not be loaded. Please try again.');
+        });
     }
 
     function close() {
@@ -345,5 +404,5 @@ var GSFloor = (function () {
         }
     }
 
-    return { track: track, open: open, close: close, clear: clear, isOpen: isOpen };
+    return { track: track, open: open, showTable: showTable, close: close, clear: clear, isOpen: isOpen };
 })();

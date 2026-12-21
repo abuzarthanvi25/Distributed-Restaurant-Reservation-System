@@ -29,6 +29,10 @@
                 <div>
                     <h1 id="group-title"></h1>
                     <div id="group-details" class="booking-details"></div>
+                    <div id="group-table" class="group-table" hidden>
+                        <span id="group-table-text"></span>
+                        <button type="button" id="group-table-open" class="btn btn-secondary btn-small" hidden>See the table</button>
+                    </div>
                 </div>
                 <span id="group-badge"></span>
             </div>
@@ -50,7 +54,9 @@
     </div>
 </main>
 
+<%@ include file="/WEB-INF/jspf/floor-dialog.jspf" %>
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/group.js?v=20261221j"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221k"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/group.js?v=20261221k"></script>
 </body>
 </html>
