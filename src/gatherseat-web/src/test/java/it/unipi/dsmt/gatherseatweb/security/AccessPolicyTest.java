@@ -23,7 +23,7 @@ class AccessPolicyTest {
 
     @Test
     void anonymousVisitorsMustSignInEverywhereElse() {
-        for (String path : new String[]{"/restaurants.jsp", "/api/availability", "/api/bookings", "/staff/home.jsp",
+        for (String path : new String[]{"/restaurants.jsp", "/api/availability", "/api/floor", "/api/bookings", "/staff/home.jsp",
                 "/anything-else"}) {
             assertEquals(UNAUTHENTICATED, AccessPolicy.decide(path, null), path);
         }
@@ -32,7 +32,7 @@ class AccessPolicyTest {
     @Test
     void customerPagesAndApisAreForCustomersOnly() {
         for (String path : new String[]{"/restaurants.jsp", "/my-bookings.jsp", "/api/restaurants",
-                "/api/availability", "/api/my-bookings", "/api/bookings", "/api/bookings/5/cancel",
+                "/api/availability", "/api/floor", "/api/my-bookings", "/api/bookings", "/api/bookings/5/cancel",
                 "/group.jsp", "/groups.jsp", "/api/groups", "/api/groups/9", "/api/groups/9/confirm"}) {
             assertEquals(ALLOW, AccessPolicy.decide(path, customer), path);
             assertEquals(FORBIDDEN, AccessPolicy.decide(path, manager), path);
