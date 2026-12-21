@@ -225,6 +225,14 @@ def inspect_schema_migrations(cursor, db_name):
         ],
     )
 
+    classify(
+        "008_table_choice",
+        [
+            ("procedure:book_table_at", has_procedure("book_table_at")),
+            ("procedure:group_create_at", has_procedure("group_create_at")),
+        ],
+    )
+
     return detected, partial
 
 

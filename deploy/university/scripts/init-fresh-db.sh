@@ -5,7 +5,7 @@
 #   * Refuses to run if the target database already contains any tables (use upgrade-db.sh instead).
 #   * Requires explicit operator approval (`--confirm-init` or interactive confirmation).
 #   * Loads schema, stored procedures, default sample data, outbox triggers, and baseline
-#     schema_migrations (001-007) in the exact order verified in compose.yaml.
+#     schema_migrations (001-008) in the exact order verified in compose.yaml.
 #   * Verifies migration status via db/migrate.py --status.
 #
 # Usage:
@@ -73,6 +73,7 @@ INIT_FILES=(
     "${REPO_ROOT}/db/sample_data.sql"
     "${REPO_ROOT}/db/migrations/005_group_outbox.sql"
     "${REPO_ROOT}/db/migrations/007_floor_plan.sql"
+    "${REPO_ROOT}/db/migrations/008_table_choice.sql"
     "${REPO_ROOT}/db/record_baseline_migrations.sql"
 )
 if [[ "$WITH_DEMO_SEED" -eq 1 ]]; then

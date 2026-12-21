@@ -133,7 +133,7 @@ Always preview with `--dry-run` first:
 ```
 
 - **Safety:** `init-fresh-db.sh` queries `information_schema.TABLES` and **refuses (exit 2)** if the database already contains any table.
-- Loads `gatherseat_schema.sql` → `booking_commands.sql` → `sample_data.sql` → `005_group_outbox.sql` → `007_floor_plan.sql` → `record_baseline_migrations.sql` (plus repeatable non-destructive `seed_demo_restaurants.sql` when `--with-demo-seed` is passed), then verifies `001`–`007` via `db/migrate.py --status`.
+- Loads `gatherseat_schema.sql` → `booking_commands.sql` → `sample_data.sql` → `005_group_outbox.sql` → `007_floor_plan.sql` → `008_table_choice.sql` → `record_baseline_migrations.sql` (plus repeatable non-destructive `seed_demo_restaurants.sql` when `--with-demo-seed` is passed), then verifies `001`–`008` via `db/migrate.py --status`.
 
 ### B. Upgrading an Existing Populated Database
 
