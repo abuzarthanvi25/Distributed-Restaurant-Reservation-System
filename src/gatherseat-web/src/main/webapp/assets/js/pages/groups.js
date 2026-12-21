@@ -75,6 +75,9 @@ document.addEventListener('DOMContentLoaded', function () {
         details.appendChild(detail('clock', timeFormat.format(start) + ' - ' + timeFormat.format(end)));
         details.appendChild(detail('users', g.acceptedCount + ' of ' + g.guests + ' accepted'));
         details.appendChild(detail('user', g.organizer ? 'You organize' : 'Invited by ' + g.organizerName));
+        if (g.table && typeof GSFloor !== 'undefined') {
+            details.appendChild(detail('layout', GSFloor.tableText(g.table)));
+        }
         info.appendChild(details);
         item.appendChild(info);
 

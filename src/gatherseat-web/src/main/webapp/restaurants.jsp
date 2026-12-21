@@ -77,6 +77,15 @@
                     <dt>Time</dt><dd id="confirm-time"></dd>
                     <dt>Guests</dt><dd id="confirm-guests"></dd>
                 </dl>
+                <div id="table-pick" class="table-pick" hidden>
+                    <span class="muted">Table</span>
+                    <span id="table-pick-text" class="table-pick-text" aria-live="polite"></span>
+                    <div class="table-pick-actions">
+                        <button type="button" id="floor-open" class="btn btn-secondary btn-small" hidden>Choose a table</button>
+                        <button type="button" id="floor-auto" class="btn btn-ghost btn-small" hidden>Let us choose</button>
+                    </div>
+                    <p id="table-pick-note" class="table-pick-note" role="alert" hidden></p>
+                </div>
                 <label class="check">
                     <input id="group-toggle" type="checkbox">
                     <span>Book for a group (invite friends by email)</span>
@@ -107,7 +116,10 @@
     </div>
 </main>
 
+<%@ include file="/WEB-INF/jspf/floor-dialog.jspf" %>
+
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221a"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221n"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221n"></script>
 </body>
 </html>

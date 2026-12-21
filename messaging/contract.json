@@ -12,7 +12,8 @@
       "actor_id": 1,
       "restaurant_id": 1,
       "slot_id": 1,
-      "guests": 2
+      "guests": 2,
+      "table_id": 4
     },
     "cancel": {
       "request_id": "unique-cancel-request-id",
@@ -30,7 +31,8 @@
       "slot_id": 1,
       "invitees": [
         "customer2@gatherseat.test"
-      ]
+      ],
+      "table_id": 4
     },
     "group_respond": {
       "request_id": "grespond-7-2-unique-token",
@@ -107,6 +109,14 @@
         "request_id": "unique-request-id",
         "code": "SLOT_UNAVAILABLE"
       },
+      "TABLE_TAKEN": {
+        "request_id": "unique-request-id",
+        "code": "TABLE_TAKEN"
+      },
+      "TABLE_UNSUITABLE": {
+        "request_id": "unique-request-id",
+        "code": "TABLE_UNSUITABLE"
+      },
       "CONFLICT": {
         "request_id": "unique-request-id",
         "code": "CONFLICT"
@@ -164,6 +174,14 @@
       "SLOT_UNAVAILABLE": {
         "request_id": "gcreate-1-unique-token",
         "code": "SLOT_UNAVAILABLE"
+      },
+      "TABLE_TAKEN": {
+        "request_id": "gcreate-1-unique-token",
+        "code": "TABLE_TAKEN"
+      },
+      "TABLE_UNSUITABLE": {
+        "request_id": "gcreate-1-unique-token",
+        "code": "TABLE_UNSUITABLE"
       }
     },
     "group_respond": {
@@ -336,6 +354,7 @@
   "notes": [
     "A command is delivered to the queue of its restaurant; a command whose restaurant_id differs from the queue's restaurant is REJECTED.",
     "Repeating a book command with the same request_id returns the stored result and never books twice.",
+    "table_id in book and group_create is optional (migration 008): absent or null gives the smallest free table that fits, as before. A chosen table that is booked answers TABLE_TAKEN; one of another restaurant or with too few seats answers TABLE_UNSUITABLE.",
     "A timeout on the caller's side means the outcome is unknown: retry with the same request_id.",
     "Apply db/migrations/005_group_outbox.sql on existing volumes before rebuilding the worker. Fresh volumes load it from Compose.",
     "Apply db/migrations/006_waiting_lists.sql via `python db/migrate.py --apply` on existing volumes to add waiting-list tables and procedures. Fresh volumes load them from Compose.",

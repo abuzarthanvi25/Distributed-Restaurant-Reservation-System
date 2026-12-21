@@ -24,6 +24,8 @@ public class GroupDao {
                    g.guests, g.reservation_id, g.organizer_id, o.name AS organizer_name,
                    rest.id AS restaurant_id, rest.name AS restaurant_name, rest.city,
                    s.id AS slot_id, s.starts_at, s.ends_at,
+                   t.id AS table_id, t.table_number, t.capacity AS table_seats, t.placement AS table_placement,
+                   a.name AS table_area,
                    me.response AS my_response,
                    GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), g.deadline_at)) AS seconds_left,
                    (SELECT COUNT(*) FROM group_member x
@@ -33,6 +35,8 @@ public class GroupDao {
             JOIN app_user o ON o.id = g.organizer_id
             JOIN restaurant rest ON rest.id = g.restaurant_id
             JOIN dining_slot s ON s.id = g.slot_id
+            JOIN dining_table t ON t.id = g.table_id
+            LEFT JOIN dining_area a ON a.id = t.area_id
             """;
 
     private static final String FIND_BY_MEMBER =
@@ -100,7 +104,7 @@ public class GroupDao {
     private static GroupBooking map(ResultSet rs, long userId) throws SQLException {
         long reservationId = rs.getLong("reservation_id");
         Long reservation = rs.wasNull() ? null : reservationId;
-        return new GroupBooking(
+        GroupBooking group = new GroupBooking(
                 rs.getLong("id"),
                 rs.getString("status"),
                 rs.getInt("guests"),
@@ -116,5 +120,9 @@ public class GroupDao {
                 rs.getString("my_response"),
                 rs.getLong("seconds_left"),
                 reservation);
+        group.setTable(new GroupBooking.TableInfo(
+                rs.getLong("table_id"), rs.getInt("table_number"), rs.getInt("table_seats"),
+                rs.getString("table_area"), rs.getString("table_placement")));
+        return group;
     }
 }

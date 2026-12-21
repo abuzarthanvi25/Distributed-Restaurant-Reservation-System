@@ -8,12 +8,14 @@ import com.google.gson.JsonParser;
 import java.util.regex.Pattern;
 
 /**
- * A validated "book a table" request: {"restaurantId": 1, "slotId": 28, "guests": 2, "requestId": "..."}.
+ * A validated "book a table" request: {"restaurantId": 1, "slotId": 28, "guests": 2, "tableId": 4, "requestId": "..."}.
+ * tableId is optional: the table the customer picked on the floor plan. Without it the worker gives the smallest
+ * free table that fits, as it always did.
  * requestId is the client's retry token: sending the same token again repeats the same request, which the
  * database answers with the stored result, so a booking is never made twice. It is optional (a fresh token is
  * made when it is missing). The customer id is never part of the request; it comes from the session.
  */
-public record BookingRequest(long restaurantId, long slotId, int guests, String token) {
+public record BookingRequest(long restaurantId, long slotId, int guests, String token, Long tableId) {
 
     /** 8 to 38 characters keeps "book-<customer id>-<token>" within 64 characters, the limit other components use. */
     private static final Pattern TOKEN = Pattern.compile("^[A-Za-z0-9-]{8,38}$");
@@ -47,7 +49,16 @@ public record BookingRequest(long restaurantId, long slotId, int guests, String 
         } else {
             throw new AvailabilityRequest.InvalidRequestException("The request id is not valid.");
         }
-        return new BookingRequest(restaurantId, slotId, guests, token);
+        return new BookingRequest(restaurantId, slotId, guests, token, optionalTable(json));
+    }
+
+    /** The "tableId" field: null when absent or null, else a positive whole number. Shared with group requests. */
+    public static Long optionalTable(JsonObject json) throws AvailabilityRequest.InvalidRequestException {
+        JsonElement element = json.get("tableId");
+        if (element == null || element.isJsonNull()) {
+            return null;
+        }
+        return positiveWholeNumber(json, "tableId", Long.MAX_VALUE, "Choose a table from the map.");
     }
 
     /** A JSON number without a fraction, from 1 to max. Strings and other types are refused. */

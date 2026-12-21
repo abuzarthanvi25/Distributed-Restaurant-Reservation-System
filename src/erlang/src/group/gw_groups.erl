@@ -44,8 +44,8 @@ valid(Command) ->
         andalso valid_operation(Command).
 
 valid_operation(#{<<"operation">> := <<"group_create">>, <<"slot_id">> := Slot,
-                  <<"invitees">> := Emails}) when is_list(Emails) ->
-    positive(Slot) andalso length(Emails) >= 1 andalso length(Emails) =< 19
+                  <<"invitees">> := Emails} = Command) when is_list(Emails) ->
+    positive(Slot) andalso optional_table(Command) andalso length(Emails) >= 1 andalso length(Emails) =< 19
         andalso lists:all(fun(E) -> is_binary(E) andalso byte_size(E) > 0
                                       andalso byte_size(E) =< 254 end, Emails)
         andalso length(Emails) =:= length(lists:usort(Emails));
@@ -57,6 +57,13 @@ valid_operation(#{<<"operation">> := Operation, <<"group_id">> := Id})
 valid_operation(_) -> false.
 
 positive(N) -> is_integer(N) andalso N > 0.
+
+%% The organizer may name a table (migration 008); absent or null means any table that fits.
+optional_table(Command) ->
+    case maps:get(<<"table_id">>, Command, null) of
+        null -> true;
+        TableId -> positive(TableId)
+    end.
 
 with_request(Command, Reply) ->
     Reply#{<<"request_id">> => maps:get(<<"request_id">>, Command)}.

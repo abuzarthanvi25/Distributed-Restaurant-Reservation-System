@@ -15,6 +15,8 @@ public class Booking {
     private long slotId;
     private String startsAt;
     private String endsAt;
+    /** The table of the reservation (number, seats, area, placement). */
+    private GroupBooking.TableInfo table;
 
     public Booking(long id, String status, int guests, long restaurantId, String restaurantName,
                    String city, long slotId, String startsAt, String endsAt) {
@@ -63,5 +65,13 @@ public class Booking {
 
     public String getEndsAt() {
         return endsAt;
+    }
+
+    public GroupBooking.TableInfo getTable() {
+        return table;
+    }
+
+    public void setTable(GroupBooking.TableInfo table) {
+        this.table = table;
     }
 }

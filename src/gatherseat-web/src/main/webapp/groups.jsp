@@ -45,6 +45,7 @@
 </main>
 
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/groups.js?v=20261221a"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221n"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/groups.js?v=20261221n"></script>
 </body>
 </html>

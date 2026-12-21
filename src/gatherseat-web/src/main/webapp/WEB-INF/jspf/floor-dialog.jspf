@@ -1,0 +1,25 @@
+<%-- Table map dialog (assets/js/floor.js). Used by the booking page and the group page. --%>
+<dialog id="floor-dialog" class="floor-dialog" aria-labelledby="floor-dialog-title">
+    <div class="fd-head">
+        <div>
+            <h2 id="floor-dialog-title">Choose your table</h2>
+            <p id="floor-dialog-sub" class="muted"></p>
+        </div>
+        <button type="button" id="floor-close" class="icon-btn btn-secondary" aria-label="Close the table map">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+    </div>
+    <div class="fd-body">
+        <p id="floor-message" class="muted" role="status" hidden></p>
+        <div class="fd-top">
+            <div id="floor-tabs" class="floor-tabs" role="tablist" aria-label="Areas of the restaurant"></div>
+            <div id="floor-stat" class="fd-stat" aria-live="polite"></div>
+        </div>
+        <div id="floor-scroll" class="floor-scroll"><div id="floor-canvas" class="floor-canvas"></div></div>
+        <p id="floor-hint" class="muted" hidden>Swipe sideways to see the whole room.</p>
+    </div>
+    <div class="fd-foot">
+        <p id="floor-detail" class="floor-detail" aria-live="polite"></p>
+        <button type="button" id="floor-done" class="btn">Done</button>
+    </div>
+</dialog>

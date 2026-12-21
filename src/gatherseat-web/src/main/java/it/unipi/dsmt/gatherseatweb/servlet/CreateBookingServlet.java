@@ -21,7 +21,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * POST /api/bookings: a customer books a table. Body {restaurantId, slotId, guests, requestId?}.
+ * POST /api/bookings: a customer books a table. Body {restaurantId, slotId, guests, tableId?, requestId?}.
+ * tableId is the table picked on the floor plan; without it the worker picks the smallest free table that fits.
  *
  * The servlet never changes the database itself. It validates the request, checks that the restaurant offers a
  * future slot with that id (so a command is never sent to a queue that does not exist), then sends a "book"
@@ -33,6 +34,8 @@ import java.util.stream.Collectors;
  *   409 outcome NO_TABLE              no free table fits at this time
  *       outcome MEMBER_SLOT_CONFLICT  the customer already has a booking in that slot
  *       outcome SLOT_UNAVAILABLE      the restaurant does not offer the slot, or it already started
+ *       outcome TABLE_TAKEN           the chosen table is already booked at that time
+ *       outcome TABLE_UNSUITABLE      the chosen table is not this restaurant's, or seats too few
  *       outcome CONFLICT              lost a race for the table; try again
  *       outcome REJECTED              anything else the worker refused
  *   503                               the command could not be delivered
@@ -48,11 +51,18 @@ public class CreateBookingServlet extends HttpServlet {
         final String outcome;
         final String requestId;
         final Long reservationId;
+        /** The table the booking got (CONFIRMED only). */
+        final Long tableId;
 
         BookingData(String outcome, String requestId, Long reservationId) {
+            this(outcome, requestId, reservationId, null);
+        }
+
+        BookingData(String outcome, String requestId, Long reservationId, Long tableId) {
             this.outcome = outcome;
             this.requestId = requestId;
             this.reservationId = reservationId;
+            this.tableId = tableId;
         }
     }
 
@@ -86,6 +96,9 @@ public class CreateBookingServlet extends HttpServlet {
             command.addProperty("restaurant_id", booking.restaurantId());
             command.addProperty("slot_id", booking.slotId());
             command.addProperty("guests", booking.guests());
+            if (booking.tableId() != null) {
+                command.addProperty("table_id", booking.tableId());
+            }
 
             CommandResult result = CommandPublisher.getInstance()
                     .call(booking.restaurantId(), commandId, command, CommandPublisher.replyTimeoutMs());
@@ -103,7 +116,7 @@ public class CreateBookingServlet extends HttpServlet {
         switch (result.kind()) {
             case SUCCESS -> write(resp, HttpServletResponse.SC_CREATED, new ApiResponse<>(true,
                     "Booking confirmed.", commandId,
-                    new BookingData("CONFIRMED", commandId, result.reservationId())));
+                    new BookingData("CONFIRMED", commandId, result.reservationId(), result.replyLong("table_id"))));
             case UNKNOWN -> write(resp, HttpServletResponse.SC_ACCEPTED, new ApiResponse<>(true,
                     "We could not confirm the booking yet. Please check again in a moment.", commandId,
                     new BookingData("UNKNOWN", commandId, null)));
@@ -125,6 +138,8 @@ public class CreateBookingServlet extends HttpServlet {
             case "MEMBER_SLOT_CONFLICT" -> "You already have a booking at this time.";
             case "SLOT_UNAVAILABLE" -> "That time is not available at this restaurant.";
             case "CONFLICT" -> "Someone just took that table. Please try again.";
+            case "TABLE_TAKEN" -> "Someone just booked that table. Choose another one, or let us pick the best free table.";
+            case "TABLE_UNSUITABLE" -> "That table cannot seat your party. Choose another one.";
             default -> "This booking could not be made.";
         };
     }

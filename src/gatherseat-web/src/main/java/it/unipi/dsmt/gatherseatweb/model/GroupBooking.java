@@ -45,6 +45,29 @@ public class GroupBooking {
         }
     }
 
+    /** The table held for the group: where it is in the restaurant, so every member can see it. */
+    public static class TableInfo {
+        private final long id;
+        private final int number;
+        private final int seats;
+        private final String area;
+        private final String placement;
+
+        public TableInfo(long id, int number, int seats, String area, String placement) {
+            this.id = id;
+            this.number = number;
+            this.seats = seats;
+            this.area = area;
+            this.placement = placement;
+        }
+
+        public long getId() { return id; }
+        public int getNumber() { return number; }
+        public int getSeats() { return seats; }
+        public String getArea() { return area; }
+        public String getPlacement() { return placement; }
+    }
+
     private final long id;
     private final String status;
     private final int guests;
@@ -61,6 +84,7 @@ public class GroupBooking {
     private final long secondsLeft;
     private final Long reservationId;
     private List<Member> members;
+    private TableInfo table;
 
     public GroupBooking(long id, String status, int guests, int acceptedCount, long restaurantId,
                         String restaurantName, String city, long slotId, String startsAt, String endsAt,
@@ -149,5 +173,13 @@ public class GroupBooking {
 
     public void setMembers(List<Member> members) {
         this.members = members;
+    }
+
+    public TableInfo getTable() {
+        return table;
+    }
+
+    public void setTable(TableInfo table) {
+        this.table = table;
     }
 }

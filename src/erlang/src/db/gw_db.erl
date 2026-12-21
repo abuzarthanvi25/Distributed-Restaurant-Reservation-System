@@ -2,7 +2,7 @@
 %% transaction and locking logic (db/booking_commands.sql).
 -module(gw_db).
 
--export([connect/0, cancel_booking/3, book_table/6]).
+-export([connect/0, cancel_booking/3, book_table/7]).
 -export([execute/1, load/2, pending/1, expire/2]).
 -export([outbox_begin/1, outbox_next/2, outbox_mark/2, outbox_commit/1, outbox_rollback/1]).
 
@@ -25,18 +25,20 @@ cancel_booking(Conn, ReservationId, CustomerId) ->
         exit:Reason -> {error, {exit, Reason}}
     end.
 
-%% CALL book_table(RequestId, CustomerId, RestaurantId, SlotId, Guests).
+%% CALL book_table_at(RequestId, CustomerId, RestaurantId, SlotId, Guests, TableId).
+%% TableId is the table the customer chose, or null for "the smallest free table that fits" (migration 008).
 %% The procedure answers with one JSON document, for example
-%%   {"code": "CONFIRMED", "reservation_id": 7, "table_id": 2}   or   {"code": "NO_TABLE"}
+%%   {"code": "CONFIRMED", "reservation_id": 7, "table_id": 2}   or   {"code": "NO_TABLE"}   or
+%%   {"code": "TABLE_TAKEN"} / {"code": "TABLE_UNSUITABLE"} when the chosen table cannot be used
 %% Returns {ok, ResultMap}        the decoded document (business refusals are results, not errors)
 %%      or {rejected, Message}    invalid parameters or a reused request id (SQLSTATE 45000)
 %%      or {error, Reason}        an infrastructure error; the caller should retry (safe: the procedure
 %%                                returns the stored result for a repeated request id).
 %% A duplicate-key error (1062) means two bookings raced for the same table or member and this one lost.
 %% The procedure's locks make that very unlikely; it is reported as the explicit code CONFLICT.
-book_table(Conn, RequestId, CustomerId, RestaurantId, SlotId, Guests) ->
-    Args = [RequestId, CustomerId, RestaurantId, SlotId, Guests],
-    try mysql:query(Conn, <<"CALL book_table(?, ?, ?, ?, ?)">>, Args) of
+book_table(Conn, RequestId, CustomerId, RestaurantId, SlotId, Guests, TableId) ->
+    Args = [RequestId, CustomerId, RestaurantId, SlotId, Guests, TableId],
+    try mysql:query(Conn, <<"CALL book_table_at(?, ?, ?, ?, ?, ?)">>, Args) of
         {ok, _Columns, [[Json]]} -> decode_result(Json);
         {ok, [{_Columns, [[Json]]} | _]} -> decode_result(Json);
         {error, {1062, _SqlState, _Message}} -> {ok, #{<<"code">> => <<"CONFLICT">>}};
@@ -62,9 +64,11 @@ decode_result(Other) ->
 %% must commit changes, request result and outbox records in one transaction.
 execute(#{<<"operation">> := <<"group_create">>} = C) ->
     Invites = iolist_to_binary(json:encode(maps:get(<<"invitees">>, C))),
-    group_call(<<"CALL group_create(?, ?, ?, ?, ?)">>,
+    %% table_id is optional: null means "the smallest free table that fits" (migration 008).
+    group_call(<<"CALL group_create_at(?, ?, ?, ?, ?, ?)">>,
                [maps:get(<<"request_id">>, C), maps:get(<<"actor_id">>, C),
-                maps:get(<<"restaurant_id">>, C), maps:get(<<"slot_id">>, C), Invites]);
+                maps:get(<<"restaurant_id">>, C), maps:get(<<"slot_id">>, C), Invites,
+                maps:get(<<"table_id">>, C, null)]);
 execute(#{<<"operation">> := <<"group_respond">>} = C) ->
     group_call(<<"CALL group_respond(?, ?, ?, ?, ?)">>,
                [maps:get(<<"request_id">>, C), maps:get(<<"actor_id">>, C),

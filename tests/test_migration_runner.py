@@ -59,8 +59,10 @@ class MigrationRunnerTests(unittest.TestCase):
                 "004_group_bookings",
                 "005_group_outbox",
                 "006_waiting_lists",
+                "007_floor_plan",
+                "008_table_choice",
             ],
-            versions[:6],
+            versions[:8],
         )
 
     def test_splits_all_real_migration_files_cleanly(self):
@@ -116,7 +118,7 @@ class MigrationRunnerTests(unittest.TestCase):
             unbaselined,
         )
         self.assertEqual(
-            ["003_seed_slots", "005_group_outbox", "006_waiting_lists"],
+            ["003_seed_slots", "005_group_outbox", "006_waiting_lists", "007_floor_plan", "008_table_choice"],
             [v for v, _ in pending],
         )
 
@@ -125,7 +127,7 @@ class MigrationRunnerTests(unittest.TestCase):
         recorded = {v for v, _ in all_m[:5]}
         unbaselined, pending = migrate.plan_apply(all_m, recorded=recorded, detected=recorded)
         self.assertEqual([], unbaselined)
-        self.assertEqual(["006_waiting_lists"], [v for v, _ in pending])
+        self.assertEqual(["006_waiting_lists", "007_floor_plan", "008_table_choice"], [v for v, _ in pending])
 
     def test_inspect_detects_partial_006_and_never_marks_as_complete(self):
         cur = _FakeSchemaCursor(
@@ -159,6 +161,24 @@ class MigrationRunnerTests(unittest.TestCase):
         detected, partial = migrate.inspect_schema_migrations(cur, "gatherseat")
         self.assertIn("006_waiting_lists", detected)
         self.assertNotIn("006_waiting_lists", partial)
+
+    def test_inspect_marks_007_complete_only_with_area_table_and_all_columns(self):
+        columns = {("dining_table", c) for c in ("area_id", "shape", "placement", "pos_col", "width")}
+        done = migrate.inspect_schema_migrations(
+            _FakeSchemaCursor(tables={"dining_area"}, columns=columns), "gatherseat")
+        self.assertIn("007_floor_plan", done[0])
+
+        half = migrate.inspect_schema_migrations(
+            _FakeSchemaCursor(tables={"dining_area"}, columns={("dining_table", "area_id")}), "gatherseat")
+        self.assertNotIn("007_floor_plan", half[0])
+        self.assertIn("column:dining_table.width", half[1]["007_floor_plan"])
+
+    def test_inspect_marks_008_complete_only_with_both_procedures(self):
+        done = migrate.inspect_schema_migrations(
+            _FakeSchemaCursor(procedures={"book_table_at", "group_create_at"}), "gatherseat")
+        self.assertIn("008_table_choice", done[0])
+        half = migrate.inspect_schema_migrations(_FakeSchemaCursor(procedures={"book_table_at"}), "gatherseat")
+        self.assertIn("procedure:group_create_at", half[1]["008_table_choice"])
 
 
 if __name__ == "__main__":

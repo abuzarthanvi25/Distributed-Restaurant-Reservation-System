@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * more than {@link AvailabilityRequest#MAX_GUESTS}. Emails are trimmed, lower-cased and sorted, so the same
  * invitation always produces the same command. requestId is the client's retry token, as for bookings.
  */
-public record GroupRequest(long restaurantId, long slotId, List<String> invitees, String token) {
+public record GroupRequest(long restaurantId, long slotId, List<String> invitees, String token, Long tableId) {
 
     /** Most people that can be invited: the organizer takes one of the seats. */
     public static final int MAX_INVITEES = AvailabilityRequest.MAX_GUESTS - 1;
@@ -62,7 +62,8 @@ public record GroupRequest(long restaurantId, long slotId, List<String> invitees
                         "Each person can only be invited once: " + email + ".");
             }
         }
-        return new GroupRequest(restaurantId, slotId, new ArrayList<>(emails), token(json, freshToken));
+        return new GroupRequest(restaurantId, slotId, new ArrayList<>(emails), token(json, freshToken),
+                BookingRequest.optionalTable(json));
     }
 
     /** The party size: everyone invited plus the organizer. */

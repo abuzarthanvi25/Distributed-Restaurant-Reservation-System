@@ -5,7 +5,7 @@ body(Map) -> iolist_to_binary(json:encode(Map)).
 
 handlers() ->
     #{cancel => fun(_, _) -> {ok, <<"CANCELLED">>} end,
-      book => fun(_, _, _, _, _) -> {ok, #{<<"code">> => <<"CONFIRMED">>, <<"reservation_id">> => 1,
+      book => fun(_, _, _, _, _, _) -> {ok, #{<<"code">> => <<"CONFIRMED">>, <<"reservation_id">> => 1,
                                           <<"table_id">> => 1}} end}.
 
 cancel_command() ->
@@ -43,7 +43,7 @@ json_that_is_not_an_object_is_rejected_test() ->
 %% A queue belongs to one restaurant: a command for another restaurant is refused before any handler runs.
 wrong_restaurant_queue_is_rejected_test() ->
     Never = #{cancel => fun(_, _) -> error(must_not_be_called) end,
-              book => fun(_, _, _, _, _) -> error(must_not_be_called) end},
+              book => fun(_, _, _, _, _, _) -> error(must_not_be_called) end},
     {reply, Reply} = gw_dispatch:handle(body(book_command()), 2, Never),
     ?assertEqual(<<"REJECTED">>, maps:get(<<"code">>, Reply)),
     ?assertEqual(<<"b1">>, maps:get(<<"request_id">>, Reply)),
@@ -51,7 +51,7 @@ wrong_restaurant_queue_is_rejected_test() ->
 
 retry_is_passed_through_test() ->
     Failing = #{cancel => fun(_, _) -> {error, down} end,
-                book => fun(_, _, _, _, _) -> {error, down} end},
+                book => fun(_, _, _, _, _, _) -> {error, down} end},
     ?assertEqual({retry, down}, gw_dispatch:handle(body(book_command()), 1, Failing)),
     ?assertEqual({retry, down}, gw_dispatch:handle(body(cancel_command()), 1, Failing)).
 
