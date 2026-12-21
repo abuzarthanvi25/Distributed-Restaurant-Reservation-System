@@ -55,7 +55,7 @@ Browser ──HTTP──▶ Java / Tomcat 11 (gatherseat-web :8080)
 - **Erlang (`erlang-worker`):** OTP 29 release (`gatherseat_worker`) supervising one `gw_consumer` per restaurant ID (`GATHERSEAT_RESTAURANT_IDS`), executing MySQL stored procedures (`book_table`, `cancel_booking`), replying to `reply_to`, and serving `GET /health` on port `8090`.
 - **MySQL (`mysql`):** Authoritative InnoDB state, enforcing table/slot uniqueness (`uq_table_slot`), single-active-booking-per-member-per-slot (`uq_member_slot_active`), and request-ID idempotency (`command_result`).
 
-> **Current scope note:** Ordinary bookings, cancellations, login/registration, availability search, and My Bookings are implemented and containerized. On the WebSocket layer, `EventEndpoint` (`/ws/events`), `GSEvents` (`gs-events.js`), and `GSEvents.connect()` on the restaurants page are implemented, but `EventEndpoint.broadcast(...)` is not yet wired to a RabbitMQ event consumer, there is no `gatherseat.events.v1` outbox publisher in Erlang or outbox table in MySQL, and `my-bookings.js` does not subscribe to live events. Group bookings, waiting lists, and manager dashboard tools (`staff/home.jsp`) are not yet implemented.
+> **Current scope note:** Ordinary bookings, cancellations, login/registration, availability search, and My Bookings are implemented and containerized. Group changes are pushed to the affected users over WebSocket (outbox, `gatherseat.events.v1`, per-user `EventEndpoint`), and the pages keep polling as a fallback. Group bookings, waiting lists, and manager dashboard tools (`staff/home.jsp`) are not yet implemented.
 
 ---
 
@@ -321,7 +321,7 @@ Verified on Windows (`haroon/full-docker-integration`):
 Not yet verified in this run:
 - macOS full-stack Docker run.
 - Live booking creation and cancellation mutations through the browser UI.
-- WebSocket connection and messaging in the containerized stack (no RabbitMQ outbox/event bridge is wired yet).
+- WebSocket delivery in the containerized stack: group events reach browsers through the outbox, the events exchange and `EventEndpoint` (see `documentation/GROUP_EVENTS.md`). Waiting-list events are not published yet.
 - `tests/test_booking_rules.py`, `tests/test_concurrent_booking.py`, and `gw_crash_recovery_tests` against the 4-service Compose stack.
 - Group bookings, waiting lists, and manager dashboard tools (not yet implemented).
 

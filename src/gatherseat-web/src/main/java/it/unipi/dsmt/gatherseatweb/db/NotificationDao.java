@@ -6,7 +6,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -18,7 +18,7 @@ import java.util.List;
 public class NotificationDao {
 
     private static final String LATEST = """
-            SELECT id, type, message, link, created_at, read_at
+            SELECT id, type, message, link, UNIX_TIMESTAMP(created_at) AS created_epoch, read_at
             FROM notification
             WHERE user_id = ?
             ORDER BY id DESC
@@ -44,7 +44,7 @@ public class NotificationDao {
                             rs.getString("type"),
                             rs.getString("message"),
                             rs.getString("link"),
-                            rs.getObject("created_at", LocalDateTime.class).toString(),
+                            Instant.ofEpochSecond(rs.getLong("created_epoch")).toString(),
                             rs.getObject("read_at") != null));
                 }
             }

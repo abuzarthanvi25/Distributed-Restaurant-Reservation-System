@@ -298,6 +298,19 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!document.hidden && group && group.status === 'PENDING' && !busy) { load(); }
     });
 
+    // Live updates: an event only says "this group changed", so fetch the current state (polling stays as a fallback).
+    var refetchTimer = null;
+    function refetchSoon() {
+        clearTimeout(refetchTimer);
+        refetchTimer = setTimeout(function () { if (!busy) { load(); } }, 300);
+    }
+    if (typeof GSEvents !== 'undefined') {
+        GSEvents.on('group_changed', function (event) {
+            if (String(event.groupId) === String(groupId)) { refetchSoon(); }
+        });
+        GSEvents.on('reconnected', refetchSoon);
+    }
+
     if (!/^\d{1,18}$/.test(groupId || '')) {
         skeletonEl.hidden = true;
         showStatus('Open a group from My groups.');

@@ -574,6 +574,7 @@ dialog.dialog::backdrop { background: var(--overlay); }
 .member-declined { background: var(--danger-bg); color: var(--danger); }
 .member-invited { background: var(--warning-bg); color: var(--warning); }
 #notif-list a { display: block; color: inherit; text-decoration: none; }
+#notif-list .notif-time { display: block; margin-top: 2px; font-size: 0.75rem; font-weight: 400; color: var(--muted, #6b7280); }
 #notif-list li.is-unread { border-left: 3px solid var(--brand-600); font-weight: 600; }
 @media (min-width: 900px) { .group-layout { grid-template-columns: 1fr 320px; } }
 
