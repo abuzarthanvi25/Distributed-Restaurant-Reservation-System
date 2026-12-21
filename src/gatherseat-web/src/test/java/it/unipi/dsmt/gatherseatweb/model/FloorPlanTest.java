@@ -93,7 +93,7 @@ class FloorPlanTest {
             }
         }
         assertEquals(0, tables.get(0).getRow());
-        assertTrue(tables.get(5).getRow() > 0, "six 3-wide tables do not fit one row of 12");
+        assertTrue(tables.get(5).getRow() > 0, "six 3-wide tables do not fit one row of 18");
     }
 
     @Test

@@ -77,19 +77,11 @@
                     <dt>Time</dt><dd id="confirm-time"></dd>
                     <dt>Guests</dt><dd id="confirm-guests"></dd>
                 </dl>
-                <section id="floor" class="floor" aria-labelledby="floor-title" hidden>
-                    <h3 id="floor-title">Tables at this time</h3>
-                    <p id="floor-message" class="muted" role="status" hidden></p>
-                    <div id="floor-tabs" class="floor-tabs" role="tablist" aria-label="Areas of the restaurant"></div>
-                    <div id="floor-scroll" class="floor-scroll"><div id="floor-canvas" class="floor-canvas"></div></div>
-                    <ul id="floor-legend" class="floor-legend" aria-label="Table colours">
-                        <li><span class="swatch ft-free"></span>Available</li>
-                        <li><span class="swatch ft-small"></span>Too small</li>
-                        <li><span class="swatch ft-taken"></span>Taken</li>
-                        <li><span class="swatch ft-yours"></span>Yours</li>
-                    </ul>
-                    <p id="floor-detail" class="floor-detail" aria-live="polite"></p>
-                </section>
+                <div id="table-pick" class="table-pick" hidden>
+                    <span class="muted">Table</span>
+                    <span id="table-pick-text" class="table-pick-text" aria-live="polite"></span>
+                    <button type="button" id="floor-open" class="btn btn-secondary btn-small" hidden>Choose a table</button>
+                </div>
                 <label class="check">
                     <input id="group-toggle" type="checkbox">
                     <span>Book for a group (invite friends by email)</span>
@@ -120,8 +112,43 @@
     </div>
 </main>
 
+<dialog id="floor-dialog" class="floor-dialog" aria-labelledby="floor-dialog-title">
+    <div class="fd-head">
+        <div>
+            <h2 id="floor-dialog-title">Choose your table</h2>
+            <p id="floor-dialog-sub" class="muted"></p>
+        </div>
+        <button type="button" id="floor-close" class="icon-btn btn-secondary" aria-label="Close the table map">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+    </div>
+    <div class="fd-body">
+        <div class="fd-main">
+            <p id="floor-message" class="muted" role="status" hidden></p>
+            <div id="floor-tabs" class="floor-tabs" role="tablist" aria-label="Areas of the restaurant"></div>
+            <div id="floor-scroll" class="floor-scroll"><div id="floor-canvas" class="floor-canvas"></div></div>
+            <p id="floor-hint" class="muted" hidden>Swipe sideways to see the whole room.</p>
+        </div>
+        <aside class="fd-side">
+            <div id="floor-detail" class="floor-detail" aria-live="polite"></div>
+            <div>
+                <h3>Legend</h3>
+                <ul id="floor-legend" class="floor-legend" aria-label="Table colours">
+                    <li><span class="swatch ft-free"></span>Available</li>
+                    <li><span class="swatch ft-small"></span>Too small for your party</li>
+                    <li><span class="swatch ft-taken"></span>Taken</li>
+                    <li><span class="swatch ft-yours"></span>Yours</li>
+                </ul>
+            </div>
+        </aside>
+    </div>
+    <div class="fd-foot">
+        <button type="button" id="floor-done" class="btn">Done</button>
+    </div>
+</dialog>
+
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221d"></script>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221d"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221f"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221f"></script>
 </body>
 </html>

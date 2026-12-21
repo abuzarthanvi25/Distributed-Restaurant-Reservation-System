@@ -17,7 +17,7 @@ public class FloorPlan {
     public static final String YOURS = "YOURS";         // held for the signed-in customer (booking or group)
 
     /** How wide a floor plan row may grow before tables wrap to the next row, in grid cells. */
-    static final int ROW_WIDTH = 12;
+    static final int ROW_WIDTH = 18;
     static final int GAP = 1;
 
     /** What one table looks like. The customer's own table comes first, then taken, then size. */
@@ -152,7 +152,7 @@ public class FloorPlan {
     /** Size in grid cells for a table the restaurant gave no size for. */
     static int[] defaultSize(String shape, int seats) {
         if ("RECTANGLE".equals(shape)) {
-            return new int[]{seats <= 4 ? 3 : seats <= 6 ? 4 : 5, 2};
+            return new int[]{seats <= 4 ? 4 : seats <= 6 ? 5 : seats <= 8 ? 6 : 7, 2};
         }
         int side = seats <= 2 ? 2 : 3;
         return new int[]{side, side};

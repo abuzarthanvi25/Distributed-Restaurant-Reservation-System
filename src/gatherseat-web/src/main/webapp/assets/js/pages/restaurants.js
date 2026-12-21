@@ -374,7 +374,8 @@ document.addEventListener('DOMContentLoaded', function () {
     function showFloor() {
         if (!selection || typeof GSFloor === 'undefined') { return; }
         var party = groupMode() && invitees.length > 0 ? invitees.length + 1 : selection.guests;
-        GSFloor.show(selection.restaurantId, selection.slotId, party);
+        GSFloor.track(selection.restaurantId, selection.slotId, party,
+            selection.restaurant + ' \u00b7 ' + selection.date + ' \u00b7 ' + selection.time);
     }
 
     var floorTimer = null;
@@ -549,7 +550,7 @@ document.addEventListener('DOMContentLoaded', function () {
     backButton.addEventListener('click', closeConfirm);
     backdrop.addEventListener('click', closeConfirm);
     document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && selection) { closeConfirm(); }
+        if (event.key === 'Escape' && selection && !(typeof GSFloor !== 'undefined' && GSFloor.isOpen())) { closeConfirm(); }
     });
 
     // ---- start ----
