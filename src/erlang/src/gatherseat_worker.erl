@@ -51,7 +51,8 @@ init([]) ->
         gw_group_recovery:child_spec(),
         gw_consumer_sup:child_spec(),
         gw_health_http:child_spec(),
-        gw_outbox:child_spec()
+        gw_outbox:child_spec(),
+        gw_waitlist_recovery:child_spec()
     ],
     {ok, {#{strategy => rest_for_one, intensity => 5, period => 10}, Children}}.
 

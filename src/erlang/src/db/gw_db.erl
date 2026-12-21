@@ -4,6 +4,7 @@
 
 -export([connect/0, cancel_booking/3, book_table/7]).
 -export([execute/1, load/2, pending/1, expire/2]).
+-export([waitlist_execute/1, waitlist_due/1, waitlist_expire/2]).
 -export([outbox_begin/1, outbox_next/2, outbox_mark/2, outbox_commit/1, outbox_rollback/1]).
 
 %% Opens a MySQL connection linked to the calling process.
@@ -155,3 +156,31 @@ outbox_mark(Conn, Id) ->
     end.
 outbox_commit(Conn) -> mysql:query(Conn, <<"COMMIT">>).
 outbox_rollback(Conn) -> mysql:query(Conn, <<"ROLLBACK">>).
+
+%% Migration 006 owns FIFO promotion, transaction locking and request replay.
+waitlist_execute(#{<<"operation">> := Operation} = C) ->
+    Common = [maps:get(<<"request_id">>, C), maps:get(<<"actor_id">>, C),
+              maps:get(<<"restaurant_id">>, C)],
+    {Query, Args} = case Operation of
+        <<"waitlist_join">> -> {<<"CALL waitlist_join(?, ?, ?, ?, ?)">>,
+            Common ++ [maps:get(<<"slot_id">>, C), maps:get(<<"guests">>, C)]};
+        <<"waitlist_leave">> -> {<<"CALL waitlist_leave(?, ?, ?, ?)">>,
+            Common ++ [maps:get(<<"entry_id">>, C)]};
+        <<"waitlist_respond">> -> {<<"CALL waitlist_respond(?, ?, ?, ?, ?)">>,
+            Common ++ [maps:get(<<"offer_id">>, C), maps:get(<<"response">>, C)]}
+    end,
+    group_call(Query, Args).
+
+%% MySQL clock is authoritative. Bounded scans avoid an unbounded mailbox backlog.
+waitlist_due(Restaurant) ->
+    with_group_db(fun(Conn) ->
+        case mysql:query(Conn, <<"SELECT id FROM waitlist_offer WHERE restaurant_id = ? "
+                                "AND status = 'OFFERED' AND deadline_at <= NOW(6) "
+                                "ORDER BY deadline_at, id LIMIT 100">>, [Restaurant]) of
+            {ok, _, Rows} -> {ok, [Id || [Id] <- Rows]};
+            Other -> {error, {waitlist_due, Other}}
+        end
+    end).
+
+waitlist_expire(Offer, Restaurant) ->
+    group_call(<<"CALL waitlist_expire(?, ?)">>, [Offer, Restaurant]).

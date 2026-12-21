@@ -57,7 +57,7 @@
       "group_id": 7
     },
     "waitlist_join": {
-      "_status": "proposed_pending_erlang_java_integration",
+      "_status": "erlang_adapter_implemented_pending_java_and_live_validation",
       "request_id": "wjoin-1-unique-token",
       "operation": "waitlist_join",
       "actor_id": 1,
@@ -66,7 +66,7 @@
       "guests": 2
     },
     "waitlist_leave": {
-      "_status": "proposed_pending_erlang_java_integration",
+      "_status": "erlang_adapter_implemented_pending_java_and_live_validation",
       "request_id": "wleave-9-1-unique-token",
       "operation": "waitlist_leave",
       "actor_id": 1,
@@ -74,7 +74,7 @@
       "entry_id": 9
     },
     "waitlist_respond": {
-      "_status": "proposed_pending_erlang_java_integration",
+      "_status": "erlang_adapter_implemented_pending_java_and_live_validation",
       "request_id": "wrespond-4-1-unique-token",
       "operation": "waitlist_respond",
       "actor_id": 1,
@@ -257,7 +257,7 @@
       }
     },
     "waitlist_join": {
-      "_status": "proposed_pending_erlang_java_integration",
+      "_status": "erlang_adapter_implemented_pending_java_and_live_validation",
       "WAITLIST_JOINED": {
         "request_id": "wjoin-1-unique-token",
         "code": "WAITLIST_JOINED",
@@ -292,7 +292,7 @@
       }
     },
     "waitlist_leave": {
-      "_status": "proposed_pending_erlang_java_integration",
+      "_status": "erlang_adapter_implemented_pending_java_and_live_validation",
       "WAITLIST_LEFT": {
         "request_id": "wleave-9-1-unique-token",
         "code": "WAITLIST_LEFT",
@@ -313,7 +313,7 @@
       }
     },
     "waitlist_respond": {
-      "_status": "proposed_pending_erlang_java_integration",
+      "_status": "erlang_adapter_implemented_pending_java_and_live_validation",
       "OFFER_ACCEPTED": {
         "request_id": "wrespond-4-1-unique-token",
         "code": "OFFER_ACCEPTED",
@@ -358,8 +358,8 @@
     "A timeout on the caller's side means the outcome is unknown: retry with the same request_id.",
     "Apply db/migrations/005_group_outbox.sql on existing volumes before rebuilding the worker. Fresh volumes load it from Compose.",
     "Apply db/migrations/006_waiting_lists.sql via `python db/migrate.py --apply` on existing volumes to add waiting-list tables and procedures. Fresh volumes load them from Compose.",
-    "Waiting-list commands (waitlist_join, waitlist_leave, waitlist_respond) and the waitlist_changed event are PROVISIONAL proposals documented here for Mohamed and Abuzar to review before Erlang/Java wiring. Provisional SQL defaults: 10-minute offer deadline, FIFO among compatible WAITING entries, TABLE_AVAILABLE when a fitting table is free, active offers block conflicting bookings across restaurants, and single-offer-per-entry lifecycle.",
-    "Phase 2 persists waiting-list alerts in the MySQL notification table only. Do NOT enqueue waitlist_changed into event_outbox until Mohamed updates gw_outbox for multi-event AMQP types and Abuzar binds a consumer queue, otherwise mandatory routing would head-of-line block group_changed events.",
+    "Waiting-list commands (waitlist_join, waitlist_leave, waitlist_respond) and the waitlist_changed event are defined for Erlang and Java integration; Erlang routes the commands and sweeps overdue offers. Java waiting-list UI and live validation remain pending. Provisional SQL defaults: 10-minute offer deadline, FIFO among compatible WAITING entries, TABLE_AVAILABLE when a fitting table is free, active offers block conflicting bookings across restaurants, and single-offer-per-entry lifecycle.",
+    "Phase 2 persists waiting-list alerts in the MySQL notification table only. Do NOT enqueue waitlist_changed into event_outbox until Abuzar binds a consumer queue, otherwise mandatory routing would head-of-line block group_changed events.",
     "Each Tomcat instance should bind its own events queue to restaurant.*.group_changed so every instance can notify its own authenticated sessions.",
     "Group events use publisher confirms and mandatory routing. An unroutable event stays pending.",
     "Keep polling after adding WebSocket handlers. Events and WebSockets can be repeated or missed."
@@ -412,7 +412,7 @@
         "reservation_id": null
       },
       "delivery": "at_least_once",
-      "semantics": "Proposed invalidation event once gw_outbox supports dynamic AMQP event types and Tomcat binds restaurant.*.waitlist_changed. Phase 2 persists alerts in MySQL notification only.",
+      "semantics": "Proposed invalidation event once Tomcat binds restaurant.*.waitlist_changed. Phase 2 persists alerts in MySQL notification only.",
       "recipients": "Only the waiting-list customer listed in user_ids. Strip user_ids before forwarding to a browser.",
       "coverage": [
         "offer_created",
