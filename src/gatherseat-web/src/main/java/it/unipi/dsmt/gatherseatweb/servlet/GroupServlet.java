@@ -46,7 +46,7 @@ import java.util.stream.Collectors;
  *   202 outcome UNKNOWN                         no reply in time; send the same requestId again to find out
  *   400                                         invalid request
  *   404                                         no such group, or the customer is not in it
- *   409 outcome NO_TABLE, UNKNOWN_INVITEE, MEMBER_SLOT_CONFLICT, SLOT_UNAVAILABLE, GROUP_EXPIRED,
+ *   409 outcome NO_TABLE, TABLE_TAKEN, TABLE_UNSUITABLE, UNKNOWN_INVITEE, MEMBER_SLOT_CONFLICT, SLOT_UNAVAILABLE, GROUP_EXPIRED,
  *               GROUP_CLOSED, NOT_INVITED, NOT_ORGANIZER, CONFLICT, REJECTED
  *   503                                         the command could not be delivered
  *
@@ -161,6 +161,9 @@ public class GroupServlet extends HttpServlet {
         String commandId = "gcreate-" + user.getId() + "-" + group.token();
         JsonObject command = command(commandId, "group_create", user, group.restaurantId());
         command.addProperty("slot_id", group.slotId());
+        if (group.tableId() != null) {
+            command.addProperty("table_id", group.tableId());
+        }
         JsonArray invitees = new JsonArray();
         group.invitees().forEach(invitees::add);
         command.add("invitees", invitees);
@@ -247,6 +250,8 @@ public class GroupServlet extends HttpServlet {
             case "NOT_INVITED" -> "You are not invited to this group.";
             case "NOT_ORGANIZER" -> "Only the organizer can do that.";
             case "CONFLICT" -> "Someone just took that table. Please try again.";
+            case "TABLE_TAKEN" -> "Someone just booked that table. Choose another one, or let us pick the best free table.";
+            case "TABLE_UNSUITABLE" -> "That table cannot seat your whole group. Choose another one.";
             default -> "This group request could not be completed.";
         };
     }

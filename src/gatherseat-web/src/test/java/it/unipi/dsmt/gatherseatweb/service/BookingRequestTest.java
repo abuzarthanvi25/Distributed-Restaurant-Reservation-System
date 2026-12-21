@@ -75,4 +75,19 @@ class BookingRequestTest {
         BookingRequest request = parse("{\"restaurantId\":1,\"slotId\":2,\"guests\":3,\"actor_id\":99,\"customerId\":99}");
         assertEquals(3, request.guests()); // the record has no customer id at all
     }
+
+    @Test
+    void tableIdIsOptional() throws Exception {
+        assertEquals(null, parse("{\"restaurantId\":1,\"slotId\":2,\"guests\":3}").tableId());
+        assertEquals(null, parse("{\"restaurantId\":1,\"slotId\":2,\"guests\":3,\"tableId\":null}").tableId());
+        assertEquals(14L, parse("{\"restaurantId\":1,\"slotId\":2,\"guests\":3,\"tableId\":14}").tableId());
+    }
+
+    @Test
+    void badTableIdsAreRefused() {
+        for (String table : new String[]{"0", "-3", "1.5", "\"4\"", "true", "[4]"}) {
+            assertThrows(AvailabilityRequest.InvalidRequestException.class,
+                    () -> parse("{\"restaurantId\":1,\"slotId\":2,\"guests\":3,\"tableId\":" + table + "}"), table);
+        }
+    }
 }
