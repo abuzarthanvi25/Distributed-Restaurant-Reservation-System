@@ -581,7 +581,9 @@ dialog.dialog::backdrop { background: var(--overlay); }
 /* ---------- 13. Floor plan (table map dialog) ---------- */
 .table-pick { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s4); align-items: center; font-size: 0.875rem; }
 .table-pick-text { font-weight: 600; text-align: right; }
-.table-pick .btn { grid-column: 1 / -1; }
+.table-pick-actions { grid-column: 1 / -1; display: flex; gap: var(--s2); }
+.table-pick-actions .btn:first-child { flex: 1; }
+.table-pick-note { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: 0.8125rem; }
 .table-pick [hidden] { display: none !important; }
 
 dialog.floor-dialog { width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);

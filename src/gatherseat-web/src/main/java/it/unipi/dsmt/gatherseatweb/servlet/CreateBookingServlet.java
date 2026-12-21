@@ -51,11 +51,18 @@ public class CreateBookingServlet extends HttpServlet {
         final String outcome;
         final String requestId;
         final Long reservationId;
+        /** The table the booking got (CONFIRMED only). */
+        final Long tableId;
 
         BookingData(String outcome, String requestId, Long reservationId) {
+            this(outcome, requestId, reservationId, null);
+        }
+
+        BookingData(String outcome, String requestId, Long reservationId, Long tableId) {
             this.outcome = outcome;
             this.requestId = requestId;
             this.reservationId = reservationId;
+            this.tableId = tableId;
         }
     }
 
@@ -109,7 +116,7 @@ public class CreateBookingServlet extends HttpServlet {
         switch (result.kind()) {
             case SUCCESS -> write(resp, HttpServletResponse.SC_CREATED, new ApiResponse<>(true,
                     "Booking confirmed.", commandId,
-                    new BookingData("CONFIRMED", commandId, result.reservationId())));
+                    new BookingData("CONFIRMED", commandId, result.reservationId(), result.replyLong("table_id"))));
             case UNKNOWN -> write(resp, HttpServletResponse.SC_ACCEPTED, new ApiResponse<>(true,
                     "We could not confirm the booking yet. Please check again in a moment.", commandId,
                     new BookingData("UNKNOWN", commandId, null)));

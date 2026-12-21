@@ -123,9 +123,25 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function currentKey() {
         if (!selection) { return null; }
-        return groupMode()
+        // The chosen table is part of the request: another table is another request with its own token.
+        var table = '|t' + (chosenTable() === null ? '' : chosenTable());
+        return (groupMode()
             ? 'group|' + selection.restaurantId + '|' + selection.slotId + '|' + invitees.slice().sort().join(',')
-            : slotKey(selection.restaurantId, selection.slotId, selection.guests);
+            : slotKey(selection.restaurantId, selection.slotId, selection.guests)) + table;
+    }
+
+    function chosenTable() {
+        return typeof GSFloor === 'undefined' ? null : GSFloor.chosenTable();
+    }
+
+    /** The chosen table was taken meanwhile, or cannot seat the party: keep the panel open so another can be picked. */
+    function tableRefusal(error) {
+        var code = error.data && error.data.outcome;
+        if (error.status !== 409 || (code !== 'TABLE_TAKEN' && code !== 'TABLE_UNSUITABLE')) { return false; }
+        dropToken();
+        if (typeof GSFloor !== 'undefined') { GSFloor.tableRefused(error.message); }
+        resetConfirmButton();
+        return true;
     }
 
     /** One token per distinct request. A changed invitee list is a different request and gets a new token. */
@@ -424,7 +440,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
         GS.api('/api/groups', {
             method: 'POST',
-            body: { restaurantId: current.restaurantId, slotId: current.slotId, invitees: sent, requestId: token }
+            body: {
+                restaurantId: current.restaurantId, slotId: current.slotId, invitees: sent,
+                tableId: chosenTable(), requestId: token
+            }
         }).then(function (body) {
             var data = body.data || {};
             if (data.outcome === 'UNKNOWN') {
@@ -436,6 +455,7 @@ document.addEventListener('DOMContentLoaded', function () {
             dropToken();
             window.location.href = GS.ctx + '/group.jsp?id=' + encodeURIComponent(data.groupId);
         }).catch(function (error) {
+            if (tableRefusal(error)) { return; }
             if (error.status === 409 || error.status === 400) {
                 // A clear refusal (no table, unknown email, you are booked then, ...). Keep the friends, refresh the times.
                 dropToken();
@@ -452,6 +472,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!selection) { return; }
         if (groupMode()) { confirmGroup(); return; }
         var current = selection;
+        refreshToken();
         setConfirmLoading(true);
 
         GS.api('/api/bookings', {
@@ -460,6 +481,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 restaurantId: current.restaurantId,
                 slotId: current.slotId,
                 guests: current.guests,
+                tableId: chosenTable(),
                 requestId: token
             }
         }).then(function (body) {
@@ -470,10 +492,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
             dropToken();
+            // Name the table before closing the panel (closing forgets the map).
+            var where = typeof GSFloor === 'undefined' ? null : GSFloor.describeTable(body.data && body.data.tableId);
             closeConfirm();
-            GSUI.toast('Booking confirmed.', 'success', { href: '/my-bookings.jsp', text: 'View my bookings' });
+            GSUI.toast(where ? 'Booking confirmed: ' + where + '.' : 'Booking confirmed.', 'success',
+                { href: '/my-bookings.jsp', text: 'View my bookings' });
             return search(lastSearch.date, lastSearch.guests);
         }).catch(function (error) {
+            if (tableRefusal(error)) { return; }
             if (error.status === 409) {
                 // Refused for a clear reason (no table, you are booked then, ...). Show it and refresh the times.
                 dropToken();

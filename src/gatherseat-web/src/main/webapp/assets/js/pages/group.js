@@ -185,13 +185,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // ---- the table held for the group: where it is, and a button to see it on the map ----
 
-    var PLACEMENT = { WINDOW: 'by the window', BOOTH: 'booth', BAR: 'at the bar', OUTDOOR: 'outdoors', PRIVATE: 'private' };
 
     function tableText(table) {
-        var parts = ['Table ' + table.number, table.seats + ' seats'];
-        if (table.area) { parts.push(table.area); }
-        if (PLACEMENT[table.placement]) { parts.push(PLACEMENT[table.placement]); }
-        return parts.join(' \u00b7 ');
+        return GSFloor.tableText(table);
     }
 
     function renderTable() {

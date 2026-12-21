@@ -2,7 +2,8 @@
    GatherSeat - floor plan of a restaurant for one time slot
    The booking summary shows one line ("Assigned automatically: Table 2 ...") and a "Choose a table" button.
    The button opens a large dialog that draws the areas (main hall, terrace, ...) and tables from
-   GET /api/floor, scaled to fit the screen. Display only for now: the server still assigns the table.
+   GET /api/floor, scaled to fit the screen. Tapping a free table chooses it: the booking (or group hold) then
+   asks for that table (chosenTable). Without a choice the server gives the smallest free table that fits.
    The group page uses the same dialog read-only (showTable) to point out the table held for the group.
 ========================================= */
 
@@ -54,9 +55,15 @@ var GSFloor = (function () {
             title: document.getElementById('floor-dialog-title'),
             pickBox: document.getElementById('table-pick'),          // booking page only
             pickText: document.getElementById('table-pick-text'),
-            openButton: document.getElementById('floor-open')
+            openButton: document.getElementById('floor-open'),
+            autoButton: document.getElementById('floor-auto'),
+            note: document.getElementById('table-pick-note'),
+            done: document.getElementById('floor-done')
         };
         if (ui.openButton) { ui.openButton.addEventListener('click', open); }
+        if (ui.autoButton) {
+            ui.autoButton.addEventListener('click', function () { choose(null); });
+        }
         document.getElementById('floor-close').addEventListener('click', close);
         document.getElementById('floor-done').addEventListener('click', close);
         // A click on the dark backdrop (the dialog element itself, outside its content) closes it.
@@ -121,13 +128,31 @@ var GSFloor = (function () {
         ui.pickBox.hidden = false;
         ui.pickText.textContent = text;
         ui.openButton.hidden = !canOpen;
+        ui.openButton.textContent = chosen === null ? 'Choose a table' : 'Change table';
+        ui.autoButton.hidden = !canOpen || chosen === null;
     }
 
     function updatePick() {
         if (!plan) { return; }
+        if (!plan.areas.length) { pick('The best free table that fits.', false); return; }
+        var table = chosen === null ? null : find(chosen);
+        if (table) { pick('Your choice: ' + describe(table), true); return; }
         var best = plan.suggestedTableId === null ? null : find(plan.suggestedTableId);
-        if (!plan.areas.length) { pick('Assigned automatically.', false); return; }
-        pick(best ? 'Assigned automatically: ' + describe(best) : 'No table is free for your party at this time.', true);
+        pick(best ? 'Best free table: ' + describe(best) : 'No table is free for your party at this time.', true);
+    }
+
+    /** A short message under the table line, for example when the chosen table was just taken. */
+    function note(text) {
+        if (!ui || !ui.note) { return; }
+        ui.note.textContent = text || '';
+        ui.note.hidden = !text;
+    }
+
+    function choose(id) {
+        chosen = id;
+        note('');
+        updatePick();
+        if (ui.dialog.open) { renderCanvas(); }
     }
 
     // ---- drawing ----
@@ -187,7 +212,8 @@ var GSFloor = (function () {
         var info = el('span', 'ft-info');
         var facts = seatsText(table.seats) + (PLACEMENT_SHORT[table.placement] ? ' \u00b7 ' + PLACEMENT_SHORT[table.placement] : '');
         info.appendChild(el('span', 'ft-seats', facts));
-        info.appendChild(el('span', 'ft-state', STATE_WORD[table.state] || table.state));
+        var word = mode === 'choose' && table.id === chosen ? 'Your pick' : (STATE_WORD[table.state] || table.state);
+        info.appendChild(el('span', 'ft-state', word));
         button.appendChild(info);
         addChairs(button, table);
 
@@ -197,14 +223,13 @@ var GSFloor = (function () {
         if (table.id === target) { button.classList.add('is-target'); }
         if (readOnly) { return button; }
 
-        var pickable = table.state === 'FREE' || table.state === 'YOURS';
+        var pickable = table.state === 'FREE';
         if (!pickable) { button.setAttribute('aria-disabled', 'true'); }
         if (table.id === chosen) { button.classList.add('is-chosen'); }
         button.setAttribute('aria-pressed', String(table.id === chosen));
         button.addEventListener('click', function () {
             if (!pickable) { return; }
-            chosen = chosen === table.id ? null : table.id;
-            renderCanvas();
+            choose(chosen === table.id ? null : table.id);   // tapping the chosen table again lets us choose
         });
         return button;
     }
@@ -262,6 +287,7 @@ var GSFloor = (function () {
 
         ui.detail.textContent = '';
         ui.stat.hidden = mode === 'view';
+        ui.done.textContent = mode === 'choose' && table ? 'Use this table' : 'Done';
         if (mode === 'view') {
             var mineTable = find(target);
             if (!mineTable) {
@@ -276,11 +302,11 @@ var GSFloor = (function () {
         if (table) {
             ui.detail.appendChild(el('span', null, 'Selected: '));
             ui.detail.appendChild(el('strong', null, describe(table)));
-            ui.detail.appendChild(el('span', 'muted', '. For now the table is still assigned automatically.'));
+            ui.detail.appendChild(el('span', 'muted', '. Tap it again to let us choose.'));
         } else if (best) {
-            ui.detail.appendChild(el('span', null, 'Best available: '));
+            ui.detail.appendChild(el('span', null, 'Best free table: '));
             ui.detail.appendChild(el('strong', null, describe(best)));
-            ui.detail.appendChild(el('span', 'muted', '. Booking assigns it automatically for now.'));
+            ui.detail.appendChild(el('span', 'muted', '. Tap any available table to choose it instead.'));
         } else {
             ui.detail.appendChild(el('span', null, 'No table is free for your party at this time.'));
         }
@@ -318,6 +344,11 @@ var GSFloor = (function () {
             plan.areas.forEach(function (a) { if (a.id === keepArea) { areaId = keepArea; } });
             var again = keepChosen === null ? null : find(keepChosen);
             chosen = again && again.state === 'FREE' ? keepChosen : null;
+            if (keepChosen !== null && chosen === null) {
+                note(again && again.state === 'TOO_SMALL'
+                    ? 'Table ' + again.number + ' is too small for your party now, so we will choose one.'
+                    : 'The table you chose was just taken, so we will choose one.');
+            }
             updatePick();
             if (ui.dialog.open) { render(); }
         }).catch(function () {
@@ -339,7 +370,7 @@ var GSFloor = (function () {
         target = null;
         var sameSlot = ctx && ctx.restaurantId === restaurantId && ctx.slotId === slotId;
         ctx = { restaurantId: restaurantId, slotId: slotId, guests: guests, label: label };
-        if (!sameSlot) { plan = null; areaId = null; chosen = null; }
+        if (!sameSlot) { plan = null; areaId = null; chosen = null; note(''); }
         pick('Looking at the tables\u2026', false);
         load(false);
     }
@@ -406,9 +437,42 @@ var GSFloor = (function () {
         chosen = null;
         if (ready()) {
             close();
+            note('');
             ui.pickBox.hidden = true;
         }
     }
 
-    return { track: track, open: open, showTable: showTable, close: close, clear: clear, isOpen: isOpen };
+    /** One line for a table as the API gives it ({number, seats, area, placement}): "Table 2 · 4 seats · Main Hall". */
+    function tableText(table) {
+        var parts = ['Table ' + table.number, seatsText(table.seats)];
+        if (table.area) { parts.push(table.area); }
+        if (PLACEMENT_TEXT[table.placement]) { parts.push(PLACEMENT_TEXT[table.placement]); }
+        return parts.join(' \u00b7 ');
+    }
+
+    /** "Table 2 · 4 seats · Main Hall" for a table of the current map, or null when it is not on it. */
+    function describeTable(id) {
+        var table = plan && id !== null && id !== undefined ? find(id) : null;
+        return table ? describe(table) : null;
+    }
+
+    /** The id of the table the customer chose, or null to let the server choose. */
+    function chosenTable() {
+        return mode === 'choose' ? chosen : null;
+    }
+
+    /** After the server said the chosen table is gone: forget it, say so and reload the map. */
+    function tableRefused(text) {
+        if (!ready() || !ctx) { return; }
+        chosen = null;
+        note(text);
+        updatePick();
+        load(true);
+    }
+
+    return {
+        track: track, open: open, showTable: showTable, close: close, clear: clear, isOpen: isOpen,
+        chosenTable: chosenTable, tableRefused: tableRefused, tableText: tableText,
+        describeTable: describeTable
+    };
 })();
