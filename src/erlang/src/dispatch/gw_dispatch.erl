@@ -39,6 +39,11 @@ route(Command, RestaurantId, Handlers) ->
                                Operation =:= <<"group_cancel">> ->
                     Group = maps:get(group, Handlers, fun gw_groups:handle/1),
                     Group(Command);
+                Operation when Operation =:= <<"waitlist_join">>;
+                               Operation =:= <<"waitlist_leave">>;
+                               Operation =:= <<"waitlist_respond">> ->
+                    Waitlist = maps:get(waitlist, Handlers, fun gw_waitlist:handle/1),
+                    Waitlist(Command);
                 null -> {reply, unsupported(RequestId, <<"Missing operation">>)};
                 Operation when is_binary(Operation) ->
                     {reply, unsupported(RequestId, <<"Unsupported operation: ", Operation/binary>>)};
