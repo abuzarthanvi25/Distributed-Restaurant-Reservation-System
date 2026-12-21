@@ -71,6 +71,7 @@ db/
   booking_commands.sql           # Stored procedures: book_table, cancel_booking
   sample_data.sql                # Default seed data (users, 2 restaurants, 5 tables, 14-day slots)
   seed_demo_restaurants.sql      # Optional destructive 6-restaurant demo catalogue (IDs 1–6)
+  seed_floor_layout.sql          # Optional repeatable demo floor plan (areas, table shapes and placements)
   migrations/                    # Incremental SQL scripts for pre-existing volumes only
 messaging/
   contract.json                  # Command and reply JSON contract
@@ -287,13 +288,15 @@ When `erlang-worker` starts, `gw_consumer.erl` automatically declares:
   - 5 dining tables (Pisa: capacities `2, 4, 6, 2`; London: capacity `4`)
   - 2 fixed slots (`2026-12-01`) plus 14 days of lunch (`12:00–14:00`) and dinner (`19:00–21:00`, `21:00–23:00`) slots across both restaurants.
 - **`db/seed_demo_restaurants.sql`** (optional, **not** part of Compose init): destructively replaces bookings and the catalogue with 6 demo restaurants (IDs `1–6`) and 14 days of slots. Do not run it if you plan to run `tests/test_booking_rules.py`, which checks for `sample_data.sql`'s Pisa capacities `[2, 2, 4, 6]`.
+- **Floor plan (migration `007_floor_plan.sql`, display only).** `dining_area` names the parts of a restaurant (main hall, terrace, patio, private room, bar). `dining_table` gains `area_id`, `shape`, `placement` (window, booth, bar, outdoor, private) and a grid position and size (`pos_col`, `pos_row`, `width`, `height`; `width = 0` means "not laid out", and the web app places such tables on a grid itself). No booking procedure reads these columns, so booking is unchanged. The migration is re-runnable, puts existing tables into a "Main Hall", and is part of the Compose init (`05_floor_plan.sql`). `db/seed_floor_layout.sql` is an optional, repeatable demo layout that changes no capacity or table number.
+- **`GET /api/floor?restaurantId=&slotId=&guests=`** (customers only) returns the areas and tables of a restaurant for one upcoming slot. Each table is `FREE`, `TOO_SMALL`, `TAKEN` or `YOURS`, using the same `table_allocation` rule the booking procedures use, and `suggestedTableId` is the table a booking would get now. It is advisory and read-only. The booking page draws it as "Tables at this time". Choosing a table to book is not wired yet: the worker still assigns the smallest free table that fits.
 - **`db/migrations/` (`001`, `002`, `003`)**: Only for **pre-existing** MySQL volumes created before the schema updates. **Do not** run them on a fresh Compose volume (the schema and procedures are already up to date).
 
 ### 10.2 Authentication and Roles
 
 - `AuthService` hashes and verifies passwords with BCrypt (cost 12) against `app_user.password_hash`.
 - `LoginServlet` (`POST /login`) and `RegisterServlet` (`POST /register`) establish the server-side `HttpSession` and rotate the session ID and CSRF token.
-- `AuthFilter` (`AccessPolicy`) enforces `CUSTOMER` access for `/restaurants.jsp`, `/my-bookings.jsp`, `/api/restaurants`, `/api/availability`, `/api/my-bookings`, `/api/bookings*`, and `MANAGER` access for `/staff/*` and `/api/staff/*`. `CsrfFilter` validates `X-CSRF-Token` / `csrf` on all non-GET requests.
+- `AuthFilter` (`AccessPolicy`) enforces `CUSTOMER` access for `/restaurants.jsp`, `/my-bookings.jsp`, `/api/restaurants`, `/api/availability`, `/api/floor`, `/api/my-bookings`, `/api/bookings*`, and `MANAGER` access for `/staff/*` and `/api/staff/*`. `CsrfFilter` validates `X-CSRF-Token` / `csrf` on all non-GET requests.
 
 ### 10.3 Stored Procedures (`db/booking_commands.sql`)
 

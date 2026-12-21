@@ -77,6 +77,19 @@
                     <dt>Time</dt><dd id="confirm-time"></dd>
                     <dt>Guests</dt><dd id="confirm-guests"></dd>
                 </dl>
+                <section id="floor" class="floor" aria-labelledby="floor-title" hidden>
+                    <h3 id="floor-title">Tables at this time</h3>
+                    <p id="floor-message" class="muted" role="status" hidden></p>
+                    <div id="floor-tabs" class="floor-tabs" role="tablist" aria-label="Areas of the restaurant"></div>
+                    <div id="floor-scroll" class="floor-scroll"><div id="floor-canvas" class="floor-canvas"></div></div>
+                    <ul id="floor-legend" class="floor-legend" aria-label="Table colours">
+                        <li><span class="swatch ft-free"></span>Available</li>
+                        <li><span class="swatch ft-small"></span>Too small</li>
+                        <li><span class="swatch ft-taken"></span>Taken</li>
+                        <li><span class="swatch ft-yours"></span>Yours</li>
+                    </ul>
+                    <p id="floor-detail" class="floor-detail" aria-live="polite"></p>
+                </section>
                 <label class="check">
                     <input id="group-toggle" type="checkbox">
                     <span>Book for a group (invite friends by email)</span>
@@ -108,6 +121,7 @@
 </main>
 
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221a"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221d"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/restaurants.js?v=20261221d"></script>
 </body>
 </html>

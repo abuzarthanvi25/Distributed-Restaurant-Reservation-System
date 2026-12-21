@@ -578,6 +578,60 @@ dialog.dialog::backdrop { background: var(--overlay); }
 #notif-list li.is-unread { border-left: 3px solid var(--brand-600); font-weight: 600; }
 @media (min-width: 900px) { .group-layout { grid-template-columns: 1fr 320px; } }
 
+/* ---------- 13. Floor plan (tables at a time) ---------- */
+.floor { display: grid; gap: var(--s2); }
+.floor h3 { font-size: 1rem; }
+.floor-tabs { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.floor-tab { display: inline-flex; align-items: center; gap: var(--s2); min-height: 36px; padding: var(--s1) var(--s3);
+             border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface);
+             color: var(--text-2); font: inherit; font-size: 0.875rem; cursor: pointer; }
+.floor-tab:hover { background: var(--surface-2); }
+.floor-tab[aria-selected="true"] { background: var(--brand-50); border-color: var(--brand-500); color: var(--brand-700); font-weight: 600; }
+.floor-count { padding: 0 var(--s2); border-radius: var(--radius-pill); background: var(--success-bg); color: var(--success);
+               font-size: 0.75rem; font-weight: 600; }
+.floor-count.is-none { background: var(--danger-bg); color: var(--danger); }
+
+.floor-scroll { overflow: auto; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--radius);
+                background: var(--surface-2); }
+.floor-canvas { position: relative; margin: 0 auto; min-height: 44px; }
+.floor-table { position: absolute; display: grid; place-content: center; gap: 0; padding: 0; text-align: center;
+               border: 2px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface);
+               color: var(--text); font: inherit; line-height: 1.15; cursor: pointer; }
+.floor-table.ft-round { border-radius: 50%; }
+.floor-table .ft-num { font-size: 0.75rem; font-weight: 700; }
+.floor-table .ft-seats { font-size: 0.6875rem; color: var(--text-2); }
+.floor-table .ft-seats::after { content: " seats"; }
+.ft-chair { position: absolute; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%;
+            background: var(--border-strong); pointer-events: none; }
+.ft-chair-top { top: -8px; }
+.ft-chair-bottom { bottom: -8px; }
+.ft-free .ft-chair { background: var(--success); }
+.ft-yours .ft-chair { background: var(--brand-600); }
+.ft-taken .ft-chair { background: var(--border); }
+.floor-canvas { padding: 10px 0; box-sizing: content-box; }
+.floor-table.ft-free { border-color: var(--success); background: var(--success-bg); }
+.floor-table.ft-free:hover { box-shadow: var(--shadow-2); }
+.floor-table.ft-yours { border-color: var(--brand-600); background: var(--brand-50); }
+.floor-table.ft-small { border-style: dashed; color: var(--muted); cursor: not-allowed; }
+.floor-table.ft-taken { border-color: var(--border); color: var(--muted); cursor: not-allowed;
+                        background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, var(--border) 6px 8px); }
+.floor-table.is-chosen { outline: 3px solid var(--focus); outline-offset: 2px; }
+.floor-table:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.floor-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s3);
+                font-size: 0.8125rem; color: var(--text-2); }
+.floor-legend li { display: inline-flex; align-items: center; gap: var(--s1); }
+.floor-legend .swatch { width: 14px; height: 14px; border: 2px solid var(--border-strong); border-radius: 4px; background: var(--surface); }
+.floor-legend .swatch.ft-free { border-color: var(--success); background: var(--success-bg); }
+.floor-legend .swatch.ft-yours { border-color: var(--brand-600); background: var(--brand-50); }
+.floor-legend .swatch.ft-small { border-style: dashed; }
+.floor-legend .swatch.ft-taken { border-color: var(--border);
+                                 background: repeating-linear-gradient(135deg, var(--surface-2) 0 3px, var(--border) 3px 4px); }
+.floor-detail { margin: 0; font-size: 0.875rem; }
+@media (min-width: 1024px) {
+    .summary-panel { max-height: calc(100vh - var(--header-h) - 170px); overflow: auto; }
+}
+
 /* ---------- 11. Motion ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { to { background-position: -200% 0; } }

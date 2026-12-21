@@ -160,6 +160,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         if (selection) {
             document.getElementById('confirm-guests').textContent = String(groupMode() ? invitees.length + 1 : selection.guests);
+            showFloorSoon();
         }
         refreshToken();
     }
@@ -361,11 +362,26 @@ document.addEventListener('DOMContentLoaded', function () {
         hideNotice();
         resetConfirmButton();
         document.getElementById('confirm-guests').textContent = String(groupMode() ? invitees.length + 1 : guests);
+        showFloor();
         summaryEmpty.hidden = true;
         summaryBody.hidden = false;
         panel.classList.add('is-open');
         backdrop.hidden = false;
         confirmButton.focus();
+    }
+
+    // The table map for the selected time. The party is the invited friends plus you in group mode.
+    function showFloor() {
+        if (!selection || typeof GSFloor === 'undefined') { return; }
+        var party = groupMode() && invitees.length > 0 ? invitees.length + 1 : selection.guests;
+        GSFloor.show(selection.restaurantId, selection.slotId, party);
+    }
+
+    var floorTimer = null;
+    function showFloorSoon() {
+        if (!selection) { return; }
+        clearTimeout(floorTimer);
+        floorTimer = setTimeout(showFloor, 250);
     }
 
     function setConfirmLoading(loading) {
@@ -380,6 +396,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function closeConfirm() {
         var returnTo = selectedButton;
+        clearTimeout(floorTimer);
+        if (typeof GSFloor !== 'undefined') { GSFloor.clear(); }
         summaryBody.hidden = true;
         summaryEmpty.hidden = false;
         panel.classList.remove('is-open');
