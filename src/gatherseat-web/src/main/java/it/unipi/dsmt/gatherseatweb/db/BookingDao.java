@@ -1,6 +1,7 @@
 package it.unipi.dsmt.gatherseatweb.db;
 
 import it.unipi.dsmt.gatherseatweb.model.Booking;
+import it.unipi.dsmt.gatherseatweb.model.GroupBooking;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -17,9 +18,12 @@ public class BookingDao {
     private static final String SELECT_BOOKING = """
             SELECT r.id, r.status, r.guests,
                    rest.id AS restaurant_id, rest.name AS restaurant_name, rest.city,
-                   s.id AS slot_id, s.starts_at, s.ends_at
+                   s.id AS slot_id, s.starts_at, s.ends_at,
+                   t.id AS table_id, t.table_number, t.capacity AS table_seats, t.placement AS table_placement,
+                   a.name AS table_area
             FROM reservation r
             JOIN dining_table t ON t.id = r.table_id
+            LEFT JOIN dining_area a ON a.id = t.area_id
             JOIN restaurant rest ON rest.id = t.restaurant_id
             JOIN dining_slot s ON s.id = r.slot_id
             WHERE r.customer_id = ?
@@ -61,7 +65,7 @@ public class BookingDao {
     }
 
     private static Booking map(ResultSet rs) throws SQLException {
-        return new Booking(
+        Booking booking = new Booking(
                 rs.getLong("id"),
                 rs.getString("status"),
                 rs.getInt("guests"),
@@ -71,5 +75,8 @@ public class BookingDao {
                 rs.getLong("slot_id"),
                 rs.getObject("starts_at", LocalDateTime.class).toString(),
                 rs.getObject("ends_at", LocalDateTime.class).toString());
+        booking.setTable(new GroupBooking.TableInfo(rs.getLong("table_id"), rs.getInt("table_number"),
+                rs.getInt("table_seats"), rs.getString("table_area"), rs.getString("table_placement")));
+        return booking;
     }
 }

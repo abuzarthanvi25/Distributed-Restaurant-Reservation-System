@@ -108,11 +108,21 @@ document.addEventListener('DOMContentLoaded', function () {
         details.appendChild(detail('clock', timeFormat.format(start) + ' - ' + timeFormat.format(end)));
         details.appendChild(detail('users', b.guests + (b.guests === 1 ? ' guest' : ' guests')));
         details.appendChild(detail('pin', b.city));
+        if (b.table && typeof GSFloor !== 'undefined') {
+            details.appendChild(detail('layout', GSFloor.tableText(b.table)));
+        }
         info.appendChild(details);
         item.appendChild(info);
 
         var actions = el('div', 'booking-actions');
         actions.appendChild(badge(b));
+        if (isUpcoming(b) && b.table && typeof GSFloor !== 'undefined') {
+            var see = el('button', 'btn btn-secondary btn-small', 'See the table');
+            see.type = 'button';
+            see.setAttribute('aria-label', 'See your table at ' + b.restaurantName + ' on ' + longDateFormat.format(start));
+            see.addEventListener('click', function () { showTable(b); });
+            actions.appendChild(see);
+        }
         if (isUpcoming(b)) {
             var button = el('button', 'btn btn-danger btn-small', 'Cancel booking');
             button.type = 'button';
@@ -122,6 +132,21 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         item.appendChild(actions);
         return item;
+    }
+
+    // Read-only map of the restaurant at that time, with the booked table pointed out.
+    function showTable(b) {
+        var start = new Date(b.startsAt);
+        var end = new Date(b.endsAt);
+        GSFloor.showTable({
+            restaurantId: b.restaurantId,
+            slotId: b.slotId,
+            guests: b.guests,
+            tableId: b.table.id,
+            title: 'Your table',
+            label: b.restaurantName + ' \u00b7 ' + longDateFormat.format(start) + ' \u00b7 '
+                + timeFormat.format(start) + ' - ' + timeFormat.format(end)
+        });
     }
 
     function render() {
