@@ -644,7 +644,8 @@ dialog.floor-dialog::backdrop { background: var(--overlay); }
 .floor-table.ft-small { --bar: var(--st-small); }
 .floor-table.ft-yours .ft-state { color: var(--st-yours); }
 .floor-table.ft-yours { --bar: var(--st-yours); }
-.floor-table.ft-free:hover { transform: translateY(-2px); --lift: 0 6px 14px rgb(0 0 0 / 45%); }
+button.floor-table.ft-free:hover { transform: translateY(-2px); --lift: 0 6px 14px rgb(0 0 0 / 45%); }
+.floor-table.is-static, .floor-table.is-static.ft-taken, .floor-table.is-static.ft-small { cursor: default; }
 .floor-table.ft-taken, .floor-table.ft-small { cursor: not-allowed; }
 .floor-table.ft-taken .ft-num, .floor-table.ft-small .ft-num, .floor-table.ft-taken .ft-seats, .floor-table.ft-small .ft-seats { opacity: 0.75; }
 .floor-table.is-chosen { outline: 3px solid #fff; outline-offset: 3px; }

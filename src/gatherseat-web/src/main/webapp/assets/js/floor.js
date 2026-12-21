@@ -170,8 +170,12 @@ var GSFloor = (function () {
     }
 
     function tableButton(table) {
-        var button = el('button', 'floor-table ' + (STATE_CLASS[table.state] || '') + ' ft-' + table.shape.toLowerCase());
-        button.type = 'button';
+        // Read-only map (group page): tables are plain labelled shapes, not buttons, so nothing can be chosen.
+        var readOnly = mode === 'view';
+        var button = el(readOnly ? 'div' : 'button',
+            'floor-table ' + (STATE_CLASS[table.state] || '') + ' ft-' + table.shape.toLowerCase()
+            + (readOnly ? ' is-static' : ''));
+        if (readOnly) { button.setAttribute('role', 'img'); } else { button.type = 'button'; }
         button.style.setProperty('--c', table.col);
         button.style.setProperty('--r', table.row);
         button.style.setProperty('--w', table.width);
@@ -190,13 +194,15 @@ var GSFloor = (function () {
         var label = describe(table) + ', ' + (STATE_TEXT[table.state] || table.state);
         button.setAttribute('aria-label', label);
         button.title = label;
-        var pickable = table.state === 'FREE' || table.state === 'YOURS';
-        if (!pickable && mode !== 'view') { button.setAttribute('aria-disabled', 'true'); }
-        if (table.id === chosen) { button.classList.add('is-chosen'); }
         if (table.id === target) { button.classList.add('is-target'); }
+        if (readOnly) { return button; }
+
+        var pickable = table.state === 'FREE' || table.state === 'YOURS';
+        if (!pickable) { button.setAttribute('aria-disabled', 'true'); }
+        if (table.id === chosen) { button.classList.add('is-chosen'); }
         button.setAttribute('aria-pressed', String(table.id === chosen));
         button.addEventListener('click', function () {
-            if (!pickable && mode !== 'view') { return; }
+            if (!pickable) { return; }
             chosen = chosen === table.id ? null : table.id;
             renderCanvas();
         });
@@ -258,13 +264,13 @@ var GSFloor = (function () {
         ui.stat.hidden = mode === 'view';
         if (mode === 'view') {
             var mineTable = find(target);
-            var shown = table || mineTable;
-            if (!shown) {
+            if (!mineTable) {
                 ui.detail.appendChild(el('span', null, 'The group\u2019s table is no longer on the map.'));
                 return;
             }
-            ui.detail.appendChild(el('span', null, shown === mineTable ? 'Your group\u2019s table: ' : 'Table: '));
-            ui.detail.appendChild(el('strong', null, describe(shown)));
+            ui.detail.appendChild(el('span', null, 'Your group\u2019s table: '));
+            ui.detail.appendChild(el('strong', null, describe(mineTable)));
+            ui.detail.appendChild(el('span', 'muted', '. The organizer\u2019s booking decides the table.'));
             return;
         }
         if (table) {
@@ -350,7 +356,7 @@ var GSFloor = (function () {
 
     /**
      * Read-only: opens the map of one slot with a given table pointed out (the group page uses it for the
-     * group's table). Tapping another table only describes it.
+     * group's table). Nothing on it can be tapped or chosen.
      */
     function showTable(options) {
         if (!ready()) { return; }
