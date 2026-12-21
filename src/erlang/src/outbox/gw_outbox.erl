@@ -4,7 +4,7 @@
 -module(gw_outbox).
 -behaviour(gen_server).
 -include_lib("amqp_client/include/amqp_client.hrl").
--export([child_spec/0, start_link/0, status/0, publish/3]).
+-export([child_spec/0, start_link/0, status/0, publish/3, event_type/2]).
 -export([init/1, handle_info/2, handle_call/3, handle_cast/2, terminate/2]).
 -record(st, {db, conn, chan, published = 0, last_error = undefined}).
 
@@ -100,7 +100,7 @@ deliver_one(#st{db = Db, chan = Chan}) ->
 publish(Chan, #{event_id := EventId, routing_key := Key, payload := Payload}, Timeout) ->
     Seq = amqp_channel:next_publish_seqno(Chan),
     Props = #'P_basic'{content_type = <<"application/json">>, delivery_mode = 2,
-                       message_id = EventId, type = <<"group_changed">>},
+                       message_id = EventId, type = event_type(Key, Payload)},
     ok = amqp_channel:call(Chan,
         #'basic.publish'{exchange = event_exchange(), routing_key = Key, mandatory = true},
         #amqp_msg{props = Props, payload = Payload}),
@@ -138,3 +138,12 @@ close(_Other, _Fun) -> ok.
 alive(Pid) -> is_pid(Pid) andalso is_process_alive(Pid).
 describe(undefined) -> null;
 describe(Error) -> list_to_binary(lists:sublist(lists:flatten(io_lib:format("~0p", [Error])), 200)).
+
+%% Keep the AMQP type consistent with the durable payload and topic routing key.
+%% Do not originate waitlist events until the Java consumer binds their topic.
+event_type(Key, Payload) ->
+    #{<<"type">> := Type, <<"restaurant_id">> := Restaurant} = json:decode(Payload),
+    true = is_binary(Type) andalso byte_size(Type) > 0 andalso byte_size(Type) =< 255,
+    true = is_integer(Restaurant) andalso Restaurant > 0,
+    Key = <<"restaurant.", (integer_to_binary(Restaurant))/binary, ".", Type/binary>>,
+    Type.
