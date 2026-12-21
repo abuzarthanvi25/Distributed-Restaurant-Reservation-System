@@ -118,7 +118,13 @@ process_recreation_restores_expired_hold_test() ->
 validation_test() ->
     C = accept(<<"valid">>),
     ?assertEqual(<<"REJECTED">>, code(gw_groups:handle(C#{<<"actor_id">> => 0}, gw_group_test_store))),
-    ?assertEqual(<<"REJECTED">>, code(gw_groups:handle(C#{<<"response">> => <<"maybe">>}, gw_group_test_store))).
+    ?assertEqual(<<"REJECTED">>, code(gw_groups:handle(C#{<<"response">> => <<"maybe">>}, gw_group_test_store))),
+    %% migration 008: a group may name its table, but only as a positive id
+    Create = #{<<"request_id">> => <<"create-bad-table">>, <<"operation">> => <<"group_create">>,
+               <<"actor_id">> => 1, <<"restaurant_id">> => 1, <<"slot_id">> => 1,
+               <<"invitees">> => [<<"customer2@gatherseat.test">>]},
+    [?assertEqual(<<"REJECTED">>, code(gw_groups:handle(Create#{<<"table_id">> => Bad}, gw_group_test_store)))
+     || Bad <- [0, -2, <<"4">>, 1.5]].
 
 create_and_dispatch_test() ->
     with_group(5000, fun(_Pid) ->

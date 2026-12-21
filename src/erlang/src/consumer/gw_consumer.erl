@@ -74,8 +74,8 @@ handle_info({#'basic.deliver'{delivery_tag = Tag, redelivered = Redelivered},
         cancel => fun(ReservationId, CustomerId) ->
                       gw_db:cancel_booking(Db, ReservationId, CustomerId)
                   end,
-        book => fun(RequestId, CustomerId, RestaurantId, SlotId, Guests) ->
-                    gw_db:book_table(Db, RequestId, CustomerId, RestaurantId, SlotId, Guests)
+        book => fun(RequestId, CustomerId, RestaurantId, SlotId, Guests, TableId) ->
+                    gw_db:book_table(Db, RequestId, CustomerId, RestaurantId, SlotId, Guests, TableId)
                 end
     },
     case gw_dispatch:handle(Body, Id, Handlers) of
