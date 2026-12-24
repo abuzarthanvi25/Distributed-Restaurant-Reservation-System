@@ -1,0 +1,482 @@
+name: GatherSeat CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  java:
+    name: Java 21 Build & JUnit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: src/gatherseat-web/pom.xml
+
+      - name: Build and verify Java web application
+        run: mvn -f src/gatherseat-web/pom.xml -B clean verify
+
+      - name: Upload JUnit Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-surefire-reports
+          path: src/gatherseat-web/target/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Java WAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gatherseat-web-war
+          path: src/gatherseat-web/target/gatherseat-web-1.0-SNAPSHOT.war
+          if-no-files-found: error
+          retention-days: 14
+
+  erlang:
+    name: Erlang/OTP Build, EUnit & Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify vm.args uses LF line endings
+        run: |
+          if grep -q $'\r' src/erlang/config/vm.args; then
+            echo "ERROR: src/erlang/config/vm.args contains CRLF line endings." >&2
+            exit 1
+          fi
+
+      - name: Set up Erlang/OTP and Rebar3
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3.24"
+
+      - name: Cache Rebar3 dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/rebar3
+            src/erlang/_build/default/lib
+          key: rebar3-${{ runner.os }}-otp27-${{ hashFiles('src/erlang/rebar.config', 'src/erlang/rebar.lock') }}
+          restore-keys: rebar3-${{ runner.os }}-otp27-
+
+      - name: Compile and run EUnit tests
+        working-directory: src/erlang
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../../ci-reports
+          rebar3 compile
+          rebar3 eunit --verbose | tee ../../ci-reports/erlang-eunit.log
+
+      - name: Build production Erlang release (Ubuntu 24.04 compatible)
+        working-directory: src/erlang
+        shell: bash
+        run: |
+          set -euo pipefail
+          rebar3 as prod release
+          mkdir -p ../../dist
+          tar -czf ../../dist/gatherseat_worker-ubuntu24.tar.gz -C _build/prod/rel/gatherseat_worker .
+          sha256sum ../../dist/gatherseat_worker-ubuntu24.tar.gz > ../../dist/gatherseat_worker-ubuntu24.tar.gz.sha256
+
+      - name: Upload EUnit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: erlang-eunit-report
+          path: ci-reports/erlang-eunit.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Erlang release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gatherseat-worker-ubuntu24-release
+          path: |
+            dist/gatherseat_worker-ubuntu24.tar.gz
+            dist/gatherseat_worker-ubuntu24.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  python-and-integration:
+    name: Migrations 001-008 & MySQL/RabbitMQ/Erlang Integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Ephemeral CI-only credentials for isolated service containers (never production secrets)
+      GATHERSEAT_DB_HOST: 127.0.0.1
+      GATHERSEAT_DB_PORT: "3306"
+      GATHERSEAT_DB_NAME: gatherseat
+      GATHERSEAT_DB_USER: gatherseat
+      GATHERSEAT_DB_PASSWORD: ci_gatherseat_app_pw
+      GATHERSEAT_DB_ROOT_PASSWORD: ci_gatherseat_root_pw
+      GATHERSEAT_AMQP_HOST: 127.0.0.1
+      GATHERSEAT_AMQP_PORT: "5672"
+      GATHERSEAT_AMQP_USER: gatherseat
+      GATHERSEAT_AMQP_PASSWORD: ci_gatherseat_amqp_pw
+      GATHERSEAT_EVENT_EXCHANGE: gatherseat.events.v1
+      GATHERSEAT_RESTAURANT_IDS: "1,2"
+      GATHERSEAT_HEALTH_PORT: "8090"
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: gatherseat
+          MYSQL_USER: gatherseat
+          MYSQL_PASSWORD: ci_gatherseat_app_pw
+          MYSQL_ROOT_PASSWORD: ci_gatherseat_root_pw
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+
+      rabbitmq:
+        image: rabbitmq:4.4-management
+        env:
+          RABBITMQ_DEFAULT_USER: gatherseat
+          RABBITMQ_DEFAULT_PASS: ci_gatherseat_amqp_pw
+        ports:
+          - 5672:5672
+          - 15672:15672
+        options: >-
+          --health-cmd="rabbitmq-diagnostics -q ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Set up Erlang/OTP and Rebar3 (for live worker & outbox integration tests)
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3.24"
+
+      - name: Cache Rebar3 dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/rebar3
+            src/erlang/_build/default/lib
+          key: rebar3-${{ runner.os }}-otp27-${{ hashFiles('src/erlang/rebar.config', 'src/erlang/rebar.lock') }}
+          restore-keys: rebar3-${{ runner.os }}-otp27-
+
+      - name: Run offline Python unit tests and static checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-reports
+          python -m unittest tests.test_migration_runner -v | tee ci-reports/test_migration_runner.log
+          python -m py_compile db/migrate.py messaging/setup_rabbitmq.py tests/*.py
+          python -c "import json; json.load(open('messaging/contract.json', encoding='utf-8')); print('contract.json OK')"
+
+      - name: Initialize fresh MySQL 8.4 database and verify baseline migrations 001-008
+        shell: bash
+        run: |
+          set -euo pipefail
+          for sql_file in \
+            db/gatherseat_schema.sql \
+            db/booking_commands.sql \
+            db/sample_data.sql \
+            db/migrations/005_group_outbox.sql \
+            db/migrations/007_floor_plan.sql \
+            db/migrations/008_table_choice.sql \
+            db/record_baseline_migrations.sql; do
+            echo "Loading ${sql_file}..."
+            MYSQL_PWD="$GATHERSEAT_DB_ROOT_PASSWORD" mysql -h "$GATHERSEAT_DB_HOST" -P "$GATHERSEAT_DB_PORT" -u root "$GATHERSEAT_DB_NAME" < "$sql_file"
+          done
+
+          STATUS_OUT="$(python db/migrate.py --status)"
+          echo "$STATUS_OUT" | tee ci-reports/migrate-fresh-status.log
+          for v in \
+            001_add_password_hash \
+            002_booking_rules \
+            003_seed_slots \
+            004_group_bookings \
+            005_group_outbox \
+            006_waiting_lists \
+            007_floor_plan \
+            008_table_choice; do
+            grep -q "${v}: APPLIED (recorded)" <<<"$STATUS_OUT"
+          done
+
+      - name: Validate full incremental migration chain 001 -> 008 on disposable schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          MYSQL_PWD="$GATHERSEAT_DB_ROOT_PASSWORD" mysql -h "$GATHERSEAT_DB_HOST" -P "$GATHERSEAT_DB_PORT" -u root <<'SQL'
+          CREATE DATABASE gatherseat_mig_chain CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+          GRANT ALL PRIVILEGES ON gatherseat_mig_chain.* TO 'gatherseat'@'%';
+          USE gatherseat_mig_chain;
+
+          CREATE TABLE app_user (
+              id BIGINT PRIMARY KEY AUTO_INCREMENT,
+              name VARCHAR(100) NOT NULL,
+              email VARCHAR(255) NOT NULL UNIQUE,
+              role ENUM('CUSTOMER', 'MANAGER') NOT NULL DEFAULT 'CUSTOMER'
+          );
+          CREATE TABLE restaurant (
+              id BIGINT PRIMARY KEY AUTO_INCREMENT,
+              name VARCHAR(150) NOT NULL,
+              city VARCHAR(100) NOT NULL
+          );
+          CREATE TABLE dining_table (
+              id BIGINT PRIMARY KEY AUTO_INCREMENT,
+              restaurant_id BIGINT NOT NULL,
+              table_number INT NOT NULL,
+              capacity INT NOT NULL,
+              FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+              UNIQUE KEY uq_restaurant_table (restaurant_id, table_number),
+              CHECK (capacity > 0)
+          );
+          CREATE TABLE dining_slot (
+              id BIGINT PRIMARY KEY AUTO_INCREMENT,
+              starts_at DATETIME NOT NULL,
+              ends_at DATETIME NOT NULL,
+              CHECK (ends_at > starts_at)
+          );
+          CREATE TABLE reservation (
+              id BIGINT PRIMARY KEY AUTO_INCREMENT,
+              request_id VARCHAR(100) NOT NULL UNIQUE,
+              customer_id BIGINT NOT NULL,
+              table_id BIGINT NOT NULL,
+              slot_id BIGINT NOT NULL,
+              guests INT NOT NULL,
+              status ENUM('CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'CONFIRMED',
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              FOREIGN KEY (customer_id) REFERENCES app_user(id),
+              FOREIGN KEY (table_id) REFERENCES dining_table(id),
+              FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
+              CHECK (guests > 0)
+          );
+          CREATE TABLE restaurant_slot (
+              restaurant_id BIGINT NOT NULL,
+              slot_id BIGINT NOT NULL,
+              PRIMARY KEY (restaurant_id, slot_id),
+              FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+              FOREIGN KEY (slot_id) REFERENCES dining_slot(id)
+          );
+          CREATE TABLE table_allocation (
+              reservation_id BIGINT PRIMARY KEY,
+              table_id BIGINT NOT NULL,
+              slot_id BIGINT NOT NULL,
+              FOREIGN KEY (reservation_id) REFERENCES reservation(id),
+              FOREIGN KEY (table_id) REFERENCES dining_table(id),
+              FOREIGN KEY (slot_id) REFERENCES dining_slot(id),
+              UNIQUE KEY uq_table_slot (table_id, slot_id)
+          );
+          CREATE TABLE command_result (
+              id BIGINT PRIMARY KEY AUTO_INCREMENT,
+              request_id VARCHAR(100) NOT NULL UNIQUE,
+              customer_id BIGINT NOT NULL,
+              operation VARCHAR(20) NOT NULL,
+              request_fingerprint CHAR(64) NOT NULL,
+              result_code VARCHAR(40) NULL,
+              result_payload JSON NULL,
+              reservation_id BIGINT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              FOREIGN KEY (customer_id) REFERENCES app_user(id),
+              FOREIGN KEY (reservation_id) REFERENCES reservation(id)
+          );
+
+          INSERT INTO app_user (id, name, email, role) VALUES
+              (1, 'Customer One', 'customer1@gatherseat.test', 'CUSTOMER'),
+              (2, 'Customer Two', 'customer2@gatherseat.test', 'CUSTOMER'),
+              (3, 'Restaurant Manager', 'manager@gatherseat.test', 'MANAGER');
+          INSERT INTO restaurant (id, name, city) VALUES
+              (1, 'GatherSeat Pisa', 'Pisa'),
+              (2, 'GatherSeat London', 'London');
+          INSERT INTO dining_table (id, restaurant_id, table_number, capacity) VALUES
+              (1, 1, 1, 2), (2, 1, 2, 4), (3, 2, 1, 4);
+          SQL
+
+          GATHERSEAT_DB_NAME=gatherseat_mig_chain python db/migrate.py --apply | tee ci-reports/migrate-chain-apply.log
+          CHAIN_STATUS="$(GATHERSEAT_DB_NAME=gatherseat_mig_chain python db/migrate.py --status)"
+          echo "$CHAIN_STATUS" | tee ci-reports/migrate-chain-status.log
+          for v in \
+            001_add_password_hash \
+            002_booking_rules \
+            003_seed_slots \
+            004_group_bookings \
+            005_group_outbox \
+            006_waiting_lists \
+            007_floor_plan \
+            008_table_choice; do
+            grep -q "${v}: APPLIED (recorded)" <<<"$CHAIN_STATUS"
+          done
+
+      - name: Verify RabbitMQ exchange and queue routing (before worker starts)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python messaging/setup_rabbitmq.py | tee ci-reports/rabbitmq-routing.log
+          python tests/test_rabbitmq_routing.py | tee -a ci-reports/rabbitmq-routing.log
+
+      - name: Run Python MySQL integration and concurrency test suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest \
+            tests.test_booking_rules \
+            tests.test_group_bookings \
+            tests.test_group_events \
+            tests.test_waitlist_bookings \
+            tests.test_table_choice \
+            -v | tee ci-reports/python-mysql-integration.log
+
+      - name: Run Erlang outbox integration test (requires no competing worker)
+        working-directory: src/erlang
+        env:
+          GATHERSEAT_RUN_OUTBOX_TEST: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          PENDING_OUTBOX="$(MYSQL_PWD="$GATHERSEAT_DB_PASSWORD" mysql -N -B -h "$GATHERSEAT_DB_HOST" -P "$GATHERSEAT_DB_PORT" -u "$GATHERSEAT_DB_USER" "$GATHERSEAT_DB_NAME" -e 'SELECT COUNT(*) FROM event_outbox WHERE published_at IS NULL')"
+          if [[ "$PENDING_OUTBOX" != "0" ]]; then
+            echo "ERROR: Expected 0 unpublished outbox rows before gw_outbox_integration_tests, found ${PENDING_OUTBOX}." >&2
+            exit 1
+          fi
+          rebar3 eunit --module=gw_outbox_integration_tests --verbose | tee ../../ci-reports/erlang-outbox-integration.log
+
+      - name: Start live Erlang worker and run broker-to-MySQL round-trip tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd src/erlang && rebar3 as prod release)
+          src/erlang/_build/prod/rel/gatherseat_worker/bin/gatherseat_worker daemon
+
+          ready=0
+          for _ in $(seq 1 30); do
+            if body="$(curl -fsS http://127.0.0.1:8090/health 2>/dev/null)"; then
+              if python -c "import json, sys; d=json.loads(sys.stdin.read()); sys.exit(0 if d.get('status')=='UP' else 1)" <<<"$body"; then
+                echo "Erlang worker UP: ${body}"
+                ready=1
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" -ne 1 ]]; then
+            echo "ERROR: Erlang worker failed to report UP on /health." >&2
+            exit 1
+          fi
+
+          GATHERSEAT_RUN_BROKER_GROUP_TEST=1 \
+            python -m unittest tests.test_group_bookings.GroupBrokerRoundTrip -v \
+            | tee ci-reports/broker-group-roundtrip.log
+
+          GATHERSEAT_RUN_WAITLIST_WORKER_TEST=1 \
+            python -m unittest tests.test_waitlist_worker -v \
+            | tee ci-reports/broker-waitlist-roundtrip.log
+
+      - name: Stop live Erlang worker
+        if: always()
+        shell: bash
+        run: |
+          if [[ -x src/erlang/_build/prod/rel/gatherseat_worker/bin/gatherseat_worker ]]; then
+            src/erlang/_build/prod/rel/gatherseat_worker/bin/gatherseat_worker stop || true
+          fi
+
+      - name: Verify non-destructive demo seed repeatability
+        shell: bash
+        run: |
+          set -euo pipefail
+          MYSQL_PWD="$GATHERSEAT_DB_PASSWORD" mysql -h "$GATHERSEAT_DB_HOST" -P "$GATHERSEAT_DB_PORT" -u "$GATHERSEAT_DB_USER" "$GATHERSEAT_DB_NAME" < db/seed_demo_restaurants.sql
+          BEFORE="$(MYSQL_PWD="$GATHERSEAT_DB_PASSWORD" mysql -N -B -h "$GATHERSEAT_DB_HOST" -P "$GATHERSEAT_DB_PORT" -u "$GATHERSEAT_DB_USER" "$GATHERSEAT_DB_NAME" -e 'SELECT COUNT(*) FROM restaurant; SELECT COUNT(*) FROM dining_table;')"
+          MYSQL_PWD="$GATHERSEAT_DB_PASSWORD" mysql -h "$GATHERSEAT_DB_HOST" -P "$GATHERSEAT_DB_PORT" -u "$GATHERSEAT_DB_USER" "$GATHERSEAT_DB_NAME" < db/seed_demo_restaurants.sql
+          AFTER="$(MYSQL_PWD="$GATHERSEAT_DB_PASSWORD" mysql -N -B -h "$GATHERSEAT_DB_HOST" -P "$GATHERSEAT_DB_PORT" -u "$GATHERSEAT_DB_USER" "$GATHERSEAT_DB_NAME" -e 'SELECT COUNT(*) FROM restaurant; SELECT COUNT(*) FROM dining_table;')"
+          if [[ "$BEFORE" != "$AFTER" ]]; then
+            echo "ERROR: seed_demo_restaurants.sql is not repeatable: BEFORE=${BEFORE} AFTER=${AFTER}" >&2
+            exit 1
+          fi
+          echo "Demo seed repeatability verified (restaurant/table counts unchanged across 2 runs)."
+
+      - name: Upload integration test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-reports
+          path: ci-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  docker-and-deploy-validation:
+    name: Dockerfiles, Compose & Deploy Scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        env:
+          GATHERSEAT_DB_PASSWORD: ci_placeholder_db_pw
+          GATHERSEAT_DB_ROOT_PASSWORD: ci_placeholder_root_pw
+          GATHERSEAT_AMQP_PASSWORD: ci_placeholder_amqp_pw
+        run: docker compose config -q
+
+      - name: Validate Java Dockerfile (test + runtime targets)
+        run: |
+          docker build --target test -t gatherseat-web:ci-test src/gatherseat-web
+          docker build -t gatherseat-web:ci-runtime src/gatherseat-web
+
+      - name: Validate Erlang Dockerfile (OTP 29 test + runtime targets)
+        run: |
+          docker build --target test -t gatherseat-worker:ci-test src/erlang
+          docker build -t gatherseat-worker:ci-runtime src/erlang
+
+      - name: Validate university deployment scripts syntax and dry-runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for script in deploy/university/scripts/*.sh; do
+            if grep -q $'\r' "$script"; then
+              echo "ERROR: ${script} contains CRLF line endings." >&2
+              exit 1
+            fi
+            bash -n "$script"
+            echo "Syntax OK: ${script}"
+          done
+          bash deploy/university/scripts/backup-db.sh --env-file deploy/university/env/db-admin.env.example --dry-run
+          bash deploy/university/scripts/init-fresh-db.sh --env-file deploy/university/env/db-admin.env.example --with-demo-seed --dry-run
+          bash deploy/university/scripts/upgrade-db.sh --env-file deploy/university/env/db-admin.env.example --dry-run
+          bash deploy/university/scripts/healthcheck-cluster.sh --help >/dev/null
