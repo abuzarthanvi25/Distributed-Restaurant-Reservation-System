@@ -57,8 +57,24 @@ public class CancelBookingServlet extends HttpServlet {
         }
     }
 
+    @FunctionalInterface
+    interface CommandInvoker {
+        CommandResult call(long restaurantId, String requestId, JsonObject command, long timeoutMs);
+    }
+
     private final Gson gson = new Gson();
-    private final BookingDao bookings = new BookingDao();
+    private final BookingDao bookings;
+    private final CommandInvoker invoker;
+
+    public CancelBookingServlet() {
+        this(new BookingDao(), (restaurantId, requestId, command, timeoutMs) ->
+                CommandPublisher.getInstance().call(restaurantId, requestId, command, timeoutMs));
+    }
+
+    CancelBookingServlet(BookingDao bookings, CommandInvoker invoker) {
+        this.bookings = bookings;
+        this.invoker = invoker;
+    }
 
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -99,7 +115,7 @@ public class CancelBookingServlet extends HttpServlet {
             command.addProperty("slot_id", booking.getSlotId());
             command.addProperty("reservation_id", reservationId);
 
-            CommandResult result = CommandPublisher.getInstance()
+            CommandResult result = invoker
                     .call(booking.getRestaurantId(), commandId, command, CommandPublisher.replyTimeoutMs());
             respond(resp, result, commandId, reservationId);
         } catch (SQLException | IllegalStateException e) {

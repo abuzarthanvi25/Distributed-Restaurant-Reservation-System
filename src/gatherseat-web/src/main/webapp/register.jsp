@@ -3,7 +3,6 @@
 <c:if test="${not empty sessionScope.user}">
     <c:redirect url="${sessionScope.user.homePath}"/>
 </c:if>
-<c:set var="selectedRole" value="${empty role ? 'CUSTOMER' : role}"/>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -40,7 +39,7 @@
             <div class="field">
                 <label for="email">Email</label>
                 <input id="email" name="email" type="email" maxlength="255" autocomplete="username" required
-                       placeholder="you@example.com" value="<c:out value='${email}'/>">
+                       placeholder="Enter your email address" value="<c:out value='${email}'/>">
             </div>
 
             <div class="field">
@@ -54,20 +53,6 @@
                 </div>
                 <small id="password-hint" class="hint">At least 8 characters.</small>
             </div>
-
-            <fieldset class="role-cards">
-                <legend>I want to</legend>
-                <label class="role-card">
-                    <input type="radio" name="role" value="CUSTOMER" ${selectedRole == 'CUSTOMER' ? 'checked' : ''} required>
-                    <strong>Book tables</strong>
-                    <span>Customer account</span>
-                </label>
-                <label class="role-card">
-                    <input type="radio" name="role" value="MANAGER" ${selectedRole == 'MANAGER' ? 'checked' : ''}>
-                    <strong>Run a restaurant</strong>
-                    <span>Manager account</span>
-                </label>
-            </fieldset>
 
             <button type="submit" class="btn btn-block">Create account</button>
         </form>

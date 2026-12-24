@@ -33,7 +33,7 @@
             <div class="field">
                 <label for="email">Email</label>
                 <input id="email" name="email" type="email" autocomplete="username" required autofocus
-                       placeholder="you@example.com" value="<c:out value='${email}'/>">
+                       placeholder="Enter your email address" value="<c:out value='${email}'/>">
             </div>
 
             <div class="field">
