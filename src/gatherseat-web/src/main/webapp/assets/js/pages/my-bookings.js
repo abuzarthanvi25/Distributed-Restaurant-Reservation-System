@@ -1,5 +1,5 @@
 /* =========================================
-   My bookings: lists the signed-in customer's own reservations and lets them cancel one
+   My bookings: lists the signed-in customer's own reservations and confirmed shared group bookings
 ========================================= */
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -64,6 +64,14 @@ document.addEventListener('DOMContentLoaded', function () {
         return b.status === 'CONFIRMED' && new Date(b.endsAt).getTime() > Date.now();
     }
 
+    function isShared(b) {
+        return Boolean(b.shared || b.owned === false);
+    }
+
+    function canCancel(b) {
+        return isUpcoming(b) && !isShared(b) && b.canCancel !== false;
+    }
+
     function groups() {
         var upcoming = all.filter(isUpcoming).sort(function (a, b) { return new Date(a.startsAt) - new Date(b.startsAt); });
         var past = all.filter(function (b) { return !isUpcoming(b); })
@@ -83,6 +91,13 @@ document.addEventListener('DOMContentLoaded', function () {
         return node;
     }
 
+    function sharedBadge() {
+        var node = el('span', 'badge status-shared');
+        node.appendChild(icon('users'));
+        node.appendChild(document.createTextNode('Shared group'));
+        return node;
+    }
+
     function detail(iconName, text) {
         var span = el('span');
         span.appendChild(icon(iconName));
@@ -93,6 +108,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function card(b) {
         var start = new Date(b.startsAt);
         var end = new Date(b.endsAt);
+        var shared = isShared(b);
         var item = el('li', 'card booking' + (isUpcoming(b) ? '' : ' is-inactive'));
 
         var date = el('div', 'booking-date');
@@ -108,6 +124,13 @@ document.addEventListener('DOMContentLoaded', function () {
         details.appendChild(detail('clock', timeFormat.format(start) + ' - ' + timeFormat.format(end)));
         details.appendChild(detail('users', b.guests + (b.guests === 1 ? ' guest' : ' guests')));
         details.appendChild(detail('pin', b.city));
+        if (shared) {
+            details.appendChild(detail('user', b.organizerName
+                ? 'Organized by ' + b.organizerName
+                : 'Shared group booking'));
+        } else if (b.groupId) {
+            details.appendChild(detail('user', 'Group booking \u00b7 You organize'));
+        }
         if (b.table && typeof GSFloor !== 'undefined') {
             details.appendChild(detail('layout', GSFloor.tableText(b.table)));
         }
@@ -116,6 +139,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
         var actions = el('div', 'booking-actions');
         actions.appendChild(badge(b));
+        if (shared) {
+            actions.appendChild(sharedBadge());
+        }
+        if (b.groupId) {
+            var groupLink = el('a', 'btn btn-secondary btn-small', 'View group');
+            groupLink.href = GS.ctx + '/group.jsp?id=' + encodeURIComponent(b.groupId);
+            groupLink.setAttribute('aria-label', 'View group booking at ' + b.restaurantName + ' on ' + longDateFormat.format(start));
+            actions.appendChild(groupLink);
+        }
         if (isUpcoming(b) && b.table && typeof GSFloor !== 'undefined') {
             var see = el('button', 'btn btn-secondary btn-small', 'See the table');
             see.type = 'button';
@@ -123,7 +155,7 @@ document.addEventListener('DOMContentLoaded', function () {
             see.addEventListener('click', function () { showTable(b); });
             actions.appendChild(see);
         }
-        if (isUpcoming(b)) {
+        if (canCancel(b)) {
             var button = el('button', 'btn btn-danger btn-small', 'Cancel booking');
             button.type = 'button';
             button.setAttribute('aria-label', 'Cancel booking at ' + b.restaurantName + ' on ' + longDateFormat.format(start));

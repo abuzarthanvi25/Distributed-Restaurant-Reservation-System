@@ -291,6 +291,7 @@ a:hover { color: var(--brand-700); }
 .status-cancelled { background: var(--surface-2); color: var(--muted); }
 .status-pending, .status-unknown { background: var(--warning-bg); color: var(--warning); }
 .status-past { background: var(--surface-2); color: var(--muted); }
+.status-shared { background: var(--brand-50); color: var(--brand-700); }
 
 .chip { display: inline-flex; align-items: center; gap: var(--s1); padding: var(--s1) var(--s3);
         border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface);

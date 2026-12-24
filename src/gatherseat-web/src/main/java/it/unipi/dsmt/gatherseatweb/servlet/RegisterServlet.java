@@ -16,7 +16,15 @@ import java.sql.SQLException;
 @WebServlet("/register")
 public class RegisterServlet extends HttpServlet {
 
-    private final AuthService auth = new AuthService(new UserDao());
+    private final AuthService auth;
+
+    public RegisterServlet() {
+        this(new AuthService(new UserDao()));
+    }
+
+    RegisterServlet(AuthService auth) {
+        this.auth = auth;
+    }
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -29,27 +37,26 @@ public class RegisterServlet extends HttpServlet {
         String name = req.getParameter("name");
         String email = req.getParameter("email");
         String password = req.getParameter("password");
-        String role = req.getParameter("role");
 
         try {
-            User user = auth.register(name, email, password, role);
+            // Public self-registration always creates customer accounts; any client-supplied role is ignored.
+            User user = auth.register(name, email, password, User.ROLE_CUSTOMER);
             LoginServlet.startSession(req, user);
             resp.sendRedirect(req.getContextPath() + user.getHomePath());
         } catch (AuthService.AuthException e) {
-            fail(req, resp, e.getMessage(), name, email, role);
+            fail(req, resp, e.getMessage(), name, email);
         } catch (SQLException | IllegalStateException e) {
             System.out.println("[gatherseat.auth]: registration failed: " + e.getMessage());
             resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-            fail(req, resp, "The service is temporarily unavailable. Please try again.", name, email, role);
+            fail(req, resp, "The service is temporarily unavailable. Please try again.", name, email);
         }
     }
 
     private void fail(HttpServletRequest req, HttpServletResponse resp, String message,
-                      String name, String email, String role) throws ServletException, IOException {
+                      String name, String email) throws ServletException, IOException {
         req.setAttribute("error", message);
         req.setAttribute("name", name == null ? "" : name);
         req.setAttribute("email", email == null ? "" : email);
-        req.setAttribute("role", role == null ? User.ROLE_CUSTOMER : role);
         req.getRequestDispatcher("/register.jsp").forward(req, resp);
     }
 }

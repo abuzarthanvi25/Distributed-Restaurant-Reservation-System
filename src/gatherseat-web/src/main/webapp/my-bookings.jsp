@@ -15,7 +15,7 @@
 <main class="container" id="main">
     <div class="page-header">
         <h1>My bookings</h1>
-        <p>Your reservations. Only you can see them.</p>
+        <p>Your reservations and confirmed group bookings.</p>
     </div>
 
     <p id="bookings-notice" class="notice" role="status" aria-live="polite" hidden></p>
@@ -48,6 +48,6 @@
 <%@ include file="/WEB-INF/jspf/floor-dialog.jspf" %>
 <%@ include file="/WEB-INF/jspf/footer.jspf" %>
 <script defer src="${pageContext.request.contextPath}/assets/js/floor.js?v=20261221n"></script>
-<script defer src="${pageContext.request.contextPath}/assets/js/pages/my-bookings.js?v=20261221n"></script>
+<script defer src="${pageContext.request.contextPath}/assets/js/pages/my-bookings.js?v=20261224a"></script>
 </body>
 </html>

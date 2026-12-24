@@ -95,7 +95,7 @@
                         <label for="invitee-input">Friends' emails</label>
                         <div class="invitee-row">
                             <input id="invitee-input" type="email" inputmode="email" autocomplete="off"
-                                   placeholder="friend@example.com" aria-describedby="invitee-help invitee-error">
+                                   placeholder="Enter friend's email address" aria-describedby="invitee-help invitee-error">
                             <button type="button" id="invitee-add" class="btn btn-secondary btn-small">Add</button>
                         </div>
                         <span id="invitee-help" class="muted">They must already have a GatherSeat account. Up to 19 people.</span>

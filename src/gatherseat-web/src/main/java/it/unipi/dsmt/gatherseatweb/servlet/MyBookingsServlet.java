@@ -17,7 +17,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * GET /api/my-bookings: the signed-in customer's own reservations.
+ * GET /api/my-bookings: the signed-in customer's own reservations plus confirmed group reservations
+ * in which the customer is an accepted group member (marked with owned=false, shared=true, canCancel=false).
  * The customer id always comes from the server-side session; any request parameter is ignored.
  * Access is limited to customers by AuthFilter / AccessPolicy.
  */
@@ -25,7 +26,15 @@ import java.util.UUID;
 public class MyBookingsServlet extends HttpServlet {
 
     private final Gson gson = new Gson();
-    private final BookingDao bookings = new BookingDao();
+    private final BookingDao bookings;
+
+    public MyBookingsServlet() {
+        this(new BookingDao());
+    }
+
+    MyBookingsServlet(BookingDao bookings) {
+        this.bookings = bookings;
+    }
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
