@@ -175,6 +175,7 @@ public final class CommandPublisher {
         factory.setHost(env("GATHERSEAT_AMQP_HOST", "127.0.0.1"));
         factory.setPort(Integer.parseInt(env("GATHERSEAT_AMQP_PORT", "5672")));
         factory.setUsername(env("GATHERSEAT_AMQP_USER", "gatherseat"));
+        factory.setVirtualHost(env("GATHERSEAT_AMQP_VHOST", "/"));
         factory.setPassword(password);
         factory.setConnectionTimeout(3000);
         factory.setRequestedHeartbeat(30);
