@@ -22,6 +22,12 @@
 
 FROM ubuntu:24.04 AS build
 
+# Pin Erlang/OTP major and exact RabbitMQ APT package version so rebuilds
+# stay on OTP 27 (matching university nodes and .github/workflows/ci.yml)
+# and never silently upgrade to OTP 28/29.
+ARG ERLANG_OTP_MAJOR=27
+ARG ERLANG_OTP_PKG_VERSION=1:27.3.4.21-1
+
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
@@ -35,11 +41,32 @@ RUN apt-get update \
       'deb [arch=amd64 signed-by=/usr/share/keyrings/com.rabbitmq.team.gpg] https://deb1.rabbitmq.com/rabbitmq-erlang/ubuntu/noble noble main' \
       'deb [arch=amd64 signed-by=/usr/share/keyrings/com.rabbitmq.team.gpg] https://deb2.rabbitmq.com/rabbitmq-erlang/ubuntu/noble noble main' \
       > /etc/apt/sources.list.d/rabbitmq-erlang.list \
+ && printf 'Package: erlang*\nPin: version %s\nPin-Priority: 1001\n' "${ERLANG_OTP_PKG_VERSION}" \
+      > /etc/apt/preferences.d/erlang-otp-pin \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-      erlang-base erlang-asn1 erlang-crypto erlang-eldap erlang-ftp erlang-inets \
-      erlang-mnesia erlang-os-mon erlang-parsetools erlang-public-key erlang-runtime-tools \
-      erlang-snmp erlang-ssl erlang-syntax-tools erlang-tftp erlang-tools erlang-xmerl erlang-dev \
+      "erlang-base=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-asn1=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-crypto=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-eldap=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-eunit=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-ftp=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-inets=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-mnesia=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-os-mon=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-parsetools=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-public-key=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-runtime-tools=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-snmp=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-ssl=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-syntax-tools=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-tftp=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-tools=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-xmerl=${ERLANG_OTP_PKG_VERSION}" \
+      "erlang-dev=${ERLANG_OTP_PKG_VERSION}" \
+ && ACTUAL_OTP="$(erl -noshell -eval 'io:format("~s", [erlang:system_info(otp_release)]), halt().')" \
+ && echo "Installed Erlang/OTP major=${ACTUAL_OTP} (expected=${ERLANG_OTP_MAJOR})" \
+ && test "${ACTUAL_OTP}" = "${ERLANG_OTP_MAJOR}" \
  && curl -fsSL -o /usr/local/bin/rebar3 https://s3.amazonaws.com/rebar3/rebar3 \
  && chmod +x /usr/local/bin/rebar3 \
  && rm -rf /var/lib/apt/lists/*
@@ -49,7 +76,8 @@ COPY rebar.config rebar.lock ./
 RUN rebar3 get-deps
 COPY config config
 COPY src src
-RUN rebar3 as prod release
+COPY test test
+RUN rebar3 compile && rebar3 eunit && rebar3 as prod release
 
 RUN mkdir -p /out \
  && tar -czf /out/gatherseat_worker-ubuntu24.tar.gz -C /app/_build/prod/rel/gatherseat_worker .
