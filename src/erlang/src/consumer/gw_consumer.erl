@@ -54,7 +54,8 @@ handle_cast(_Message, State) ->
     {noreply, State}.
 
 handle_info(connect, State) ->
-    case connect(State) of
+    CleanState = teardown(State),
+    case connect(CleanState) of
         {ok, Connected} ->
             {noreply, Connected#st{last_error = undefined}};
         {error, Reason, Partial} ->

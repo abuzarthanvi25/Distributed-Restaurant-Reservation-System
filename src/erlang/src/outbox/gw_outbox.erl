@@ -6,6 +6,9 @@
 -include_lib("amqp_client/include/amqp_client.hrl").
 -export([child_spec/0, start_link/0, status/0, publish/3, event_type/2]).
 -export([init/1, handle_info/2, handle_call/3, handle_cast/2, terminate/2]).
+-ifdef(TEST).
+-export([connect_with/2, teardown_with/2]).
+-endif.
 -record(st, {db, conn, chan, published = 0, last_error = undefined}).
 
 child_spec() -> #{id => ?MODULE, start => {?MODULE, start_link, []}}.
@@ -52,31 +55,57 @@ failed(Reason, S) ->
     schedule(1500, (teardown(S))#st{last_error = Reason}).
 
 connected(#st{db = Db, conn = Conn, chan = Chan} = S)
-  when is_pid(Db), is_pid(Conn), is_pid(Chan) -> S;
+  when is_pid(Db), is_pid(Conn), is_pid(Chan) ->
+    case alive(Db) andalso alive(Conn) andalso alive(Chan) of
+        true -> S;
+        false -> connect_with(teardown(S), default_deps())
+    end;
 connected(S) ->
-    %% Preserve each partial resource on failure so it can always be closed.
-    {ok, Db} = gw_db:connect(),
-    try amqp_connection:start(gw_config:amqp_params()) of
-        {ok, Conn} ->
-            link(Conn),
-            try
-                {ok, Chan} = amqp_connection:open_channel(Conn),
-                link(Chan),
-                #'exchange.declare_ok'{} = amqp_channel:call(Chan,
-                    #'exchange.declare'{exchange = event_exchange(), type = <<"topic">>, durable = true}),
-                #'confirm.select_ok'{} = amqp_channel:call(Chan, #'confirm.select'{}),
-                amqp_channel:register_return_handler(Chan, self()),
-                amqp_channel:register_confirm_handler(Chan, self()),
-                S#st{db = Db, conn = Conn, chan = Chan}
-            catch Class:Reason:Stack ->
-                close(Conn, fun amqp_connection:close/1),
-                erlang:raise(Class, Reason, Stack)
-            end;
-        Error -> error({amqp_connect, Error})
+    connect_with(teardown(S), default_deps()).
+
+%% Every resource opened during initialization is guarded by `try ... catch` (without `of`),
+%% so ANY failure or exception — including `{error, _}` from amqp_connection:start/1 or errors
+%% during channel/exchange/confirm setup — deterministically closes Conn and Db.
+connect_with(S, #{db_connect := DbConnect, db_close := DbClose,
+                  amqp_start := AmqpStart, amqp_close := AmqpClose,
+                  open_channel := OpenChannel, setup_channel := SetupChannel}) ->
+    {ok, Db} = DbConnect(),
+    try
+        case AmqpStart() of
+            {ok, Conn} ->
+                link(Conn),
+                try
+                    {ok, Chan} = OpenChannel(Conn),
+                    link(Chan),
+                    ok = SetupChannel(Chan),
+                    S#st{db = Db, conn = Conn, chan = Chan}
+                catch Class:Reason:Stack ->
+                    close(Conn, AmqpClose),
+                    erlang:raise(Class, Reason, Stack)
+                end;
+            Error ->
+                error({amqp_connect, Error})
+        end
     catch Class0:Reason0:Stack0 ->
-        close(Db, fun mysql:stop/1),
+        close(Db, DbClose),
         erlang:raise(Class0, Reason0, Stack0)
     end.
+
+default_deps() ->
+    #{db_connect => fun gw_db:connect/0,
+      db_close => fun mysql:stop/1,
+      amqp_start => fun() -> amqp_connection:start(gw_config:amqp_params()) end,
+      amqp_close => fun amqp_connection:close/1,
+      open_channel => fun amqp_connection:open_channel/1,
+      setup_channel => fun setup_channel/1}.
+
+setup_channel(Chan) ->
+    #'exchange.declare_ok'{} = amqp_channel:call(Chan,
+        #'exchange.declare'{exchange = event_exchange(), type = <<"topic">>, durable = true}),
+    #'confirm.select_ok'{} = amqp_channel:call(Chan, #'confirm.select'{}),
+    amqp_channel:register_return_handler(Chan, self()),
+    amqp_channel:register_confirm_handler(Chan, self()),
+    ok.
 
 event_exchange() -> list_to_binary(gw_config:env("GATHERSEAT_EVENT_EXCHANGE", "gatherseat.events.v1")).
 
@@ -128,10 +157,13 @@ after_confirm(Row) ->
 after_confirm(_Row) -> ok.
 -endif.
 
-teardown(#st{db = Db, conn = Conn, chan = Chan} = S) ->
+teardown(S) ->
+    teardown_with(S, #{db_close => fun mysql:stop/1, amqp_close => fun amqp_connection:close/1}).
+
+teardown_with(#st{db = Db, conn = Conn, chan = Chan} = S, #{db_close := DbClose, amqp_close := AmqpClose}) ->
     [catch unlink(P) || P <- [Db, Conn, Chan], is_pid(P)],
-    close(Conn, fun amqp_connection:close/1),
-    close(Db, fun mysql:stop/1),
+    close(Conn, AmqpClose),
+    close(Db, DbClose),
     S#st{db = undefined, conn = undefined, chan = undefined}.
 close(Pid, Fun) when is_pid(Pid) -> catch unlink(Pid), catch Fun(Pid), ok;
 close(_Other, _Fun) -> ok.
